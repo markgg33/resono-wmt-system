@@ -151,13 +151,15 @@ if (!empty($billingIds)) {
     $billingFilter[] = intval($billingId);
 }
 
+$userId = isset($_GET['user_id']) ? intval($_GET['user_id']) : null;
+
 //
 // USERS
 //
 
 if ($isAllDepartments) {
 
-    $stmt = $conn->prepare("
+    $sql = "
         SELECT DISTINCT
             u.id,
             u.first_name,
@@ -167,7 +169,17 @@ if ($isAllDepartments) {
         JOIN user_departments ud
             ON u.id=ud.user_id
         WHERE ud.is_primary=1
-    ");
+    ";
+
+    if ($userId) {
+        $sql .= " AND u.id = ? ";
+    }
+
+    $stmt = $conn->prepare($sql);
+
+    if ($userId) {
+        $stmt->bind_param("i", $userId);
+    }
 } else {
 
     $placeholders = implode(',', array_fill(0, count($selectedDepartments), '?'));
@@ -185,10 +197,19 @@ if ($isAllDepartments) {
         AND ud.department_id IN ($placeholders)
     ";
 
+    if ($userId) {
+        $sql .= " AND u.id = ? ";
+    }
+
     $stmt = $conn->prepare($sql);
 
     $types = str_repeat("i", count($selectedDepartments));
-    $stmt->bind_param($types, ...$selectedDepartments);
+    if ($userId) {
+        $types .= "i";
+        $stmt->bind_param($types, ...array_merge($selectedDepartments, [$userId]));
+    } else {
+        $stmt->bind_param($types, ...$selectedDepartments);
+    }
 }
 
 $stmt->execute();

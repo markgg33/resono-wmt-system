@@ -1901,6 +1901,7 @@ ${
     //NEW VARIABLES FOR THE TITLE
     const selectedDepts = getSelectedDepartments();
     const selectedBilling = getSelectedBilling();
+    const employeeId = getSelectedEmployee();
     const deptName = getSelectedDepartmentLabel();
 
     /*if (selectedDepts.length === 0) {
@@ -1921,6 +1922,10 @@ ${
 
     if (selectedBilling.length > 0) {
       url += `&billing_category_ids=${selectedBilling.join(",")}`;
+    }
+
+    if (employeeId) {
+      url += `&user_id=${employeeId}`;
     }
 
     document.getElementById("billingContent").innerHTML =
