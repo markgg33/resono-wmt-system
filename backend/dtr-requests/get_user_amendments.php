@@ -210,13 +210,7 @@ $total = $stmtCount->get_result()->fetch_assoc()['total'] ?? 0;
 
 // --- MAIN QUERY ---
 $query = "
-  SELECT da.id, da.request_uid, da.field,
-         CASE
-             WHEN da.field = 'start_time' THEN tl.start_time
-             WHEN da.field = 'end_time' THEN tl.end_time
-             WHEN da.field = 'date' THEN tl.date
-             ELSE da.old_value
-         END AS old_value,
+  SELECT da.id, da.request_uid, da.field, da.old_value,
          da.new_value, da.status, da.reason, da.requested_at, da.processed_at,
          tl.date AS original_date, tl.start_time, tl.end_time,
          td.description AS task_description,
@@ -232,13 +226,7 @@ $query = "
 
   UNION ALL
 
-  SELECT da.id, da.request_uid, da.field,
-         CASE
-             WHEN da.field = 'start_time' THEN tla.start_time
-             WHEN da.field = 'end_time' THEN tla.end_time
-             WHEN da.field = 'date' THEN tla.date
-             ELSE da.old_value
-         END AS old_value,
+  SELECT da.id, da.request_uid, da.field, da.old_value,
          da.new_value, da.status, da.reason, da.requested_at, da.processed_at,
          tla.date AS original_date, tla.start_time, tla.end_time,
          td.description AS task_description,
