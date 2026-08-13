@@ -1,9 +1,17 @@
 document.addEventListener("DOMContentLoaded", function () {
+  // Pagination state
+  let currentDepartment = "";
+  let currentPage = 1;
+  const PAGE_SIZE = 10;
+
   loadUsers();
   loadDepartments();
   loadRoles();
 
-  function loadUsers(departmentId = "") {
+  function loadUsers(departmentId = "", page = 1) {
+    currentDepartment = departmentId;
+    currentPage = page;
+
     let url = "../backend/get_all_users.php";
     if (departmentId) url += `?department_id=${departmentId}`;
 
@@ -17,10 +25,18 @@ document.addEventListener("DOMContentLoaded", function () {
           tbody.innerHTML = `<tr>
           <td colspan="6" class="text-center text-muted">No results found</td>
         </tr>`;
+          renderPagination(0, 0);
           return;
         }
 
-        users.forEach((user) => {
+        // compute pagination
+        const totalItems = users.length;
+        const totalPages = Math.max(1, Math.ceil(totalItems / PAGE_SIZE));
+        const start = (currentPage - 1) * PAGE_SIZE;
+        const end = start + PAGE_SIZE;
+        const pagedUsers = users.slice(start, end);
+
+        pagedUsers.forEach((user) => {
           let image = user.profile_image
             ? `../${user.profile_image}`
             : "../assets/default-avatar.jpg";
@@ -72,6 +88,8 @@ document.addEventListener("DOMContentLoaded", function () {
           tbody.insertAdjacentHTML("beforeend", row);
         });
 
+        renderPagination(totalPages, totalItems);
+
         // Re-bind events
         document.querySelectorAll(".toggleStatus").forEach((toggle) => {
           toggle.addEventListener("change", function () {
@@ -95,7 +113,7 @@ document.addEventListener("DOMContentLoaded", function () {
                   alert("Failed to update status");
                   this.checked = !this.checked;
                 } else {
-                  loadUsers(departmentId);
+                  loadUsers(currentDepartment, 1);
                 }
               })
               .catch((err) => {
@@ -116,7 +134,7 @@ document.addEventListener("DOMContentLoaded", function () {
               .then((res) => res.json())
               .then((data) => {
                 alert(data.success || data.error);
-                if (data.success) loadUsers();
+                if (data.success) loadUsers(currentDepartment, currentPage);
               });
           });
         });
@@ -129,6 +147,46 @@ document.addEventListener("DOMContentLoaded", function () {
       });
   }
 
+  function renderPagination(totalPages, totalItems) {
+    const paginationEl = document.getElementById("pagination");
+    if (!paginationEl) return;
+
+    paginationEl.innerHTML = "";
+
+    if (!totalItems) {
+      paginationEl.innerHTML = '<li class="page-item disabled"><span class="page-link">No users</span></li>';
+      return;
+    }
+
+    const prevLi = document.createElement("li");
+    prevLi.className = `page-item ${currentPage === 1 ? "disabled" : ""}`;
+    prevLi.innerHTML = `<a class="page-link" href="#">Previous</a>`;
+    prevLi.addEventListener("click", (e) => {
+      e.preventDefault();
+      if (currentPage > 1) loadUsers(currentDepartment, currentPage - 1);
+    });
+    paginationEl.appendChild(prevLi);
+
+    for (let p = 1; p <= totalPages; p++) {
+      const li = document.createElement("li");
+      li.className = `page-item ${p === currentPage ? "active" : ""}`;
+      li.innerHTML = `<a class="page-link" href="#">${p}</a>`;
+      li.addEventListener("click", (e) => {
+        e.preventDefault();
+        if (p !== currentPage) loadUsers(currentDepartment, p);
+      });
+      paginationEl.appendChild(li);
+    }
+
+    const nextLi = document.createElement("li");
+    nextLi.className = `page-item ${currentPage === totalPages ? "disabled" : ""}`;
+    nextLi.innerHTML = `<a class="page-link" href="#">Next</a>`;
+    nextLi.addEventListener("click", (e) => {
+      e.preventDefault();
+      if (currentPage < totalPages) loadUsers(currentDepartment, currentPage + 1);
+    });
+    paginationEl.appendChild(nextLi);
+  }
   function loadDepartments() {
     fetch("../backend/get_departments.php")
       .then((res) => res.json())
@@ -146,7 +204,7 @@ document.addEventListener("DOMContentLoaded", function () {
   document
     .getElementById("adminDepartmentFilter")
     .addEventListener("change", function () {
-      loadUsers(this.value);
+      loadUsers(this.value, 1);
     });
 
   function loadRoles() {

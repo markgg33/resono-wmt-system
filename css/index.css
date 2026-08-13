@@ -15,14 +15,14 @@
 .btn-login {
   border: none;
   border-radius: 5px;
-  background-color: #106b04;
+  background-color: var(--rsn-green, #137243);
   padding: 10px;
   color: white;
   transition: background-color 100ms;
 }
 
 .btn-login:hover {
-  background-color: #189407;
+  background-color: var(--rsn-green-light, #29aa47);
 }
 
 .forgot-password-link{

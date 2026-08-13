@@ -5,6 +5,12 @@
   font-family: "Open Sans", sans-serif;
 }
 
+:root {
+  --rsn-green: #137243; /* lighter primary green */
+  --rsn-green-strong: #115e38;
+  --rsn-green-light: #29aa47;
+}
+
 /*===GRID CONTAINER===*/
 
 .grid-container {
@@ -42,7 +48,7 @@
 
 #live-date {
   margin-top: 10px;
-  color: #093d02;
+  color: var(--rsn-green);
 }
 
 /*===FOR SIDEBAR===*/
@@ -78,14 +84,14 @@
 
 .sidebar-list-item:hover {
   background-color: #e6e8ed;
-  color: #106b04;
+  color: var(--rsn-green);
   cursor: pointer;
   font-weight: bold;
 }
 
 .sidebar-list-item.active {
   background-color: #d1d1d1;
-  color: #106b04;
+  color: var(--rsn-green);
   font-weight: bold;
 }
 
@@ -102,20 +108,20 @@
 
 .btn-logout {
   padding: 15px 20px !important;
-  border: 1px solid #106b04;
+  border: 1px solid var(--rsn-green);
   border-radius: 5px;
   background-color: #ebebeb;
   transition:
     border 100ms,
     color 100ms,
     background-color 100ms;
-  color: #106b04;
+  color: var(--rsn-green);
 }
 
 .btn-logout:hover {
   border: 1px solid #ffffff;
   color: #ffffff;
-  background-color: #106b04;
+  background-color: var(--rsn-green);
 }
 
 .sidebar-dropdown {
@@ -148,7 +154,7 @@
 
 .sidebar-submenu .sidebar-list-item:hover {
   background-color: #dcdcdc;
-  color: #106b04;
+  color: var(--rsn-green);
 }
 /*//For sidebar dropdowns//*/
 
@@ -168,7 +174,7 @@
   justify-content: space-between;
   margin-top: 20px;
   margin-left: 20px;
-  color: #093d02;
+  color: var(--rsn-green);
   font-weight: bold;
 }
 
@@ -207,7 +213,7 @@
 .slide-button-handle {
   width: 130px;
   height: 100%;
-  background-color: #093d02;
+  background-color: var(--rsn-green);
   color: white;
   border-radius: 30px;
   position: absolute;
@@ -223,7 +229,7 @@
 /*FOR ADD USERS TABLE*/
 
 .btn-register {
-  background-color: #093d02;
+  background-color: var(--rsn-green);
   color: white;
   padding: 10px 20px;
   border-radius: 5px;
@@ -232,7 +238,7 @@
 }
 
 .btn-register:hover {
-  background-color: #168e06;
+  background-color: var(--rsn-green-light);
 }
 
 /* Card container */
@@ -437,12 +443,13 @@
 /* Styling for department chips */
 .dept-badge {
   display: inline-block;
-  background: #f0f0f0;
+  background: var(--rsn-green);
   border-radius: 12px;
-  padding: 2px 8px;
+  padding: 4px 10px;
   margin: 2px;
   font-size: 0.85rem;
-  color: #333;
+  color: #fff;
+  font-weight: 600;
 }
 
 /* Department badges inside dropdown button */
@@ -458,13 +465,52 @@
 
 #adminEditDepartmentField .dept-badge {
   display: inline-block;
-  background: #f1f1f1;
-  border: 1px solid #ddd;
+  background: var(--rsn-green);
+  border: 1px solid rgba(0,0,0,0.05);
   border-radius: 12px;
-  padding: 2px 8px;
+  padding: 4px 8px;
   font-size: 0.85rem;
   margin: 2px 0;
   word-break: break-word;
+  color: #fff;
+}
+
+/* Brand overrides for buttons, badges and pagination */
+.btn-success {
+  background-color: var(--rsn-green) !important;
+  border-color: var(--rsn-green) !important;
+  color: #fff !important;
+}
+.btn-success:hover {
+  background-color: var(--rsn-green-light) !important;
+  border-color: var(--rsn-green-light) !important;
+}
+.bg-success {
+  background-color: var(--rsn-green) !important;
+  color: #fff !important;
+}
+.badge.bg-success {
+  background-color: var(--rsn-green) !important;
+  color: #fff !important;
+}
+
+/* Pagination styling to match brand */
+.pagination .page-link {
+  color: var(--rsn-green);
+  border-color: rgba(9,61,2,0.15);
+}
+.pagination .page-item.active .page-link {
+  background-color: var(--rsn-green);
+  border-color: var(--rsn-green);
+  color: #fff;
+}
+.pagination .page-link:hover {
+  background-color: rgba(9,61,2,0.06);
+}
+
+/* Toggle handle (already uses dark green) ensure consistency */
+.slide-button-handle {
+  background-color: var(--rsn-green);
 }
 
 #taskList {
