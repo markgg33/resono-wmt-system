@@ -177,13 +177,13 @@ if (!empty($status) && $status !== "all") {
 
 // DATE CREATED RANGE FILTER
 if (!empty($start)) {
-    $where .= " AND DATE(ot.date_created) >= ? ";
+    $where .= " AND DATE(ot.tracker_date) >= ? ";
     $params[] = $start;
     $types .= "s";
 }
 
 if (!empty($end)) {
-    $where .= " AND DATE(ot.date_created) <= ? ";
+    $where .= " AND DATE(ot.tracker_date) <= ? ";
     $params[] = $end;
     $types .= "s";
 }

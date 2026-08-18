@@ -111,38 +111,68 @@ while ($r = $res->fetch_assoc()) $pendingOT[(int)$r['user_id']] = (int)$r['cnt']
 $stmt->close();
 
 /* =========================================================
-   2) ✅ Pending DTR Amendments (dtr_amendments.status = 'Pending')
-   Join via log_id to task_logs/task_logs_archive to filter by date
+   2) ✅ Pending DTR Amendments
+   ---------------------------------------------------------
+   IMPORTANT:
+   DTR filtering must use work_date, NOT date.
+
+   work_date represents the employee's shift/work day.
+
+   This is critical for midnight-crossing logs such as:
+
+       work_date = 2026-07-21
+       date      = 2026-07-22
+       start     = 01:25
+       end       = 01:25
+
+   The request still belongs to the July 21 shift.
+
+   Search both active and archived task logs.
 ========================================================= */
+
 $sqlDTR = "
-  SELECT a.user_id, COUNT(*) AS cnt
-  FROM dtr_amendments a
-  LEFT JOIN task_logs tl
-    ON tl.id = a.log_id
-  LEFT JOIN task_logs_archive tla
-    ON tla.id = a.log_id
-  WHERE a.status = 'Pending'
-    AND (
-      (tl.date BETWEEN ? AND ?)
-      OR
-      (tla.date BETWEEN ? AND ?)
-    )
-    AND a.user_id IN ($placeholders)
-  GROUP BY a.user_id
+    SELECT a.user_id, COUNT(*) AS cnt
+    FROM dtr_amendments a
+    WHERE a.status = 'Pending'
+      AND a.user_id IN ($placeholders)
+      AND (
+            EXISTS (
+                SELECT 1
+                FROM task_logs tl
+                WHERE tl.id = a.log_id
+                  AND tl.work_date BETWEEN ? AND ?
+            )
+            OR
+            EXISTS (
+                SELECT 1
+                FROM task_logs_archive tla
+                WHERE tla.id = a.log_id
+                  AND tla.work_date BETWEEN ? AND ?
+            )
+      )
+    GROUP BY a.user_id
 ";
 
 $stmt = $conn->prepare($sqlDTR);
 
-// ✅ bind dates first, then user ids (unpacking LAST)
-$stmt->bind_param("ssss" . $types, $startDate, $endDate, $startDate, $endDate, ...$userIds);
+$stmt->bind_param(
+    $types . "ssss",
+    ...array_merge(
+        $userIds,
+        [$startDate, $endDate, $startDate, $endDate]
+    )
+);
 
 $stmt->execute();
+
 $res = $stmt->get_result();
 
 $pendingDTR = [];
+
 while ($r = $res->fetch_assoc()) {
     $pendingDTR[(int)$r['user_id']] = (int)$r['cnt'];
 }
+
 $stmt->close();
 
 
