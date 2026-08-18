@@ -70,9 +70,9 @@ echo json_encode([
     "values"   => $values,
     "list"     => $list
 ]);
-*/
 
-// TESTING
+
+// TESTING (WORKING)
 require "../connection_db.php";
 
 $deptId = intval($_GET['dept'] ?? 0);
@@ -206,4 +206,368 @@ echo json_encode([
 
     "list"          => $list
 
+]);
+*/
+
+// WITH INDIVIDUAL SUPPORT FOR DEPARTMENT AND EMPLOYEE FILTERS
+
+require "../connection_db.php";
+
+header("Content-Type: application/json");
+
+// ======================================================
+// DATE RANGE
+// ======================================================
+
+$startDate = $_GET['start_date'] ?? null;
+$endDate   = $_GET['end_date'] ?? null;
+
+if (!$startDate || !$endDate) {
+    echo json_encode([
+        "success" => false,
+        "message" => "Missing date range"
+    ]);
+    exit;
+}
+
+
+// ======================================================
+// DEPARTMENT FILTER
+// ======================================================
+
+$departmentIdsRaw = $_GET['department_ids'] ?? "";
+
+$departmentIds = [];
+
+if (!empty($departmentIdsRaw)) {
+
+    $departmentIds = array_values(
+        array_filter(
+            array_unique(
+                array_map(
+                    'intval',
+                    explode(',', $departmentIdsRaw)
+                )
+            ),
+            fn($id) => $id > 0
+        )
+    );
+}
+
+
+// ======================================================
+// EMPLOYEE FILTER
+// ======================================================
+
+$userIdsRaw = $_GET['user_ids'] ?? "";
+
+$userIds = [];
+
+if (!empty($userIdsRaw)) {
+
+    $userIds = array_values(
+        array_filter(
+            array_unique(
+                array_map(
+                    'intval',
+                    explode(',', $userIdsRaw)
+                )
+            ),
+            fn($id) => $id > 0
+        )
+    );
+}
+
+
+// ======================================================
+// MAIN QUERY
+// ======================================================
+
+$sql = "
+SELECT
+    td.description AS task_name,
+    COUNT(*) AS task_count,
+    ROUND(
+        SUM(TIME_TO_SEC(t.total_duration)) / 3600,
+        2
+    ) AS total_hours
+
+FROM (
+
+    SELECT
+        task_description_id,
+        total_duration,
+        work_date,
+        user_id
+
+    FROM task_logs
+
+    UNION ALL
+
+    SELECT
+        task_description_id,
+        total_duration,
+        work_date,
+        user_id
+
+    FROM task_logs_archive
+
+) t
+
+INNER JOIN task_descriptions td
+    ON t.task_description_id = td.id
+
+INNER JOIN work_modes wm
+    ON td.work_mode_id = wm.id
+
+INNER JOIN user_departments ud
+    ON t.user_id = ud.user_id
+    AND ud.is_primary = 1
+
+WHERE DATE(t.work_date)
+      BETWEEN ? AND ?
+
+AND wm.name <> 'Away-Time'
+";
+
+$params = [$startDate, $endDate];
+$types  = "ss";
+
+
+// ======================================================
+// DEPARTMENT FILTER
+// ======================================================
+
+if (!empty($departmentIds)) {
+
+    $placeholders = implode(
+        ',',
+        array_fill(0, count($departmentIds), '?')
+    );
+
+    $sql .= "
+        AND ud.department_id IN ($placeholders)
+    ";
+
+    $params = array_merge(
+        $params,
+        $departmentIds
+    );
+
+    $types .= str_repeat(
+        'i',
+        count($departmentIds)
+    );
+}
+
+
+// ======================================================
+// EMPLOYEE FILTER
+// ======================================================
+
+if (!empty($userIds)) {
+
+    $placeholders = implode(
+        ',',
+        array_fill(0, count($userIds), '?')
+    );
+
+    $sql .= "
+        AND t.user_id IN ($placeholders)
+    ";
+
+    $params = array_merge(
+        $params,
+        $userIds
+    );
+
+    $types .= str_repeat(
+        'i',
+        count($userIds)
+    );
+}
+
+
+// ======================================================
+// GROUP
+// ======================================================
+
+$sql .= "
+GROUP BY
+    td.id,
+    td.description
+
+ORDER BY
+    total_hours DESC
+";
+
+
+$stmt = $conn->prepare($sql);
+
+if (!$stmt) {
+    echo json_encode([
+        "success" => false,
+        "message" => $conn->error
+    ]);
+    exit;
+}
+
+$stmt->bind_param(
+    $types,
+    ...$params
+);
+
+$stmt->execute();
+
+$result = $stmt->get_result();
+
+
+// ======================================================
+// RESULT
+// ======================================================
+
+$labels = [];
+$values = [];
+$list   = [];
+
+while ($row = $result->fetch_assoc()) {
+
+    $taskName = $row['task_name'] ?? "Unspecified";
+
+    $totalHours = round(
+        floatval($row['total_hours']),
+        2
+    );
+
+    $labels[] = $taskName;
+    $values[] = $totalHours;
+
+    $list[] = [
+        "task_name"   => $taskName,
+        "task_count"  => intval($row['task_count']),
+        "total_hours" => $totalHours
+    ];
+}
+
+
+// ======================================================
+// DEPARTMENT NAME
+// ======================================================
+
+$deptName = "All Departments";
+
+if (!empty($departmentIds)) {
+
+    $placeholders = implode(
+        ',',
+        array_fill(0, count($departmentIds), '?')
+    );
+
+    $deptSql = "
+        SELECT name
+        FROM departments
+        WHERE id IN ($placeholders)
+        ORDER BY name
+    ";
+
+    $deptStmt = $conn->prepare($deptSql);
+
+    $deptTypes = str_repeat(
+        'i',
+        count($departmentIds)
+    );
+
+    $deptStmt->bind_param(
+        $deptTypes,
+        ...$departmentIds
+    );
+
+    $deptStmt->execute();
+
+    $deptResult = $deptStmt->get_result();
+
+    $deptNames = [];
+
+    while ($deptRow = $deptResult->fetch_assoc()) {
+        $deptNames[] = $deptRow['name'];
+    }
+
+    if (!empty($deptNames)) {
+
+        $deptName = count($deptNames) <= 2
+            ? implode(", ", $deptNames)
+            : count($deptNames) . " Departments";
+    }
+}
+
+
+// ======================================================
+// EMPLOYEE NAMES
+// ======================================================
+
+$employeeNames = [];
+
+if (!empty($userIds)) {
+
+    $placeholders = implode(
+        ',',
+        array_fill(0, count($userIds), '?')
+    );
+
+    $empSql = "
+        SELECT
+            id,
+            CONCAT(first_name, ' ', last_name) AS employee_name
+        FROM users
+        WHERE id IN ($placeholders)
+        ORDER BY first_name, last_name
+    ";
+
+    $empStmt = $conn->prepare($empSql);
+
+    $empTypes = str_repeat(
+        'i',
+        count($userIds)
+    );
+
+    $empStmt->bind_param(
+        $empTypes,
+        ...$userIds
+    );
+
+    $empStmt->execute();
+
+    $empResult = $empStmt->get_result();
+
+    while ($empRow = $empResult->fetch_assoc()) {
+        $employeeNames[] = $empRow['employee_name'];
+    }
+}
+
+
+// ======================================================
+// EMPLOYEE DISPLAY NAME
+// ======================================================
+
+$employeeName = "";
+
+if (count($employeeNames) === 1) {
+
+    $employeeName = $employeeNames[0];
+
+}
+
+
+// ======================================================
+// RESPONSE
+// ======================================================
+
+echo json_encode([
+    "success"       => true,
+    "deptName"      => $deptName,
+    "employeeName"  => $employeeName,
+    "employeeNames" => $employeeNames,
+    "labels"        => $labels,
+    "values"        => $values,
+    "list"          => $list
 ]);

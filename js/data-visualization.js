@@ -613,6 +613,18 @@ function getSelectedEmployee() {
   return checked ? checked.value : "";
 }
 
+// DIFFERENT WITH getSelectedEmployee above
+function getSelectedEmployees() {
+  const checked = [...document.querySelectorAll(".employee-checkbox:checked")];
+
+  if (checked.some((cb) => cb.value === "all")) {
+    return [];
+  }
+
+  return checked.map((cb) => cb.value);
+}
+
+//UPDATED FUNCTION (08/17/2026)
 function loadEmployeeDropdown(deptIds = []) {
   const dropdown = document.getElementById("employeeDropdownMenu");
   const label = document.getElementById("employeeDropdownLabel");
@@ -621,33 +633,10 @@ function loadEmployeeDropdown(deptIds = []) {
 
   dropdown.innerHTML = `<li class="dropdown-item text-muted">Loading...</li>`;
 
-  /*let url = "../backend/get_analytics_employees.php";
-
-  if (deptIds.length > 0 && !deptIds.includes("all")) {
-    url += "?department_ids=" + deptIds.join(",");
-  }*/
-
   let url = "../backend/get_analytics_employees.php";
 
   if (deptIds.length > 0 && !deptIds.includes("all")) {
-    url += "?department_ids=" + deptIds.join(",");
-  }
-
-  /*if (deptIds.length === 0) {
-    dropdown.innerHTML = `
-    <li class="dropdown-item text-muted">
-        Select Department First
-    </li>`;*/
-
-  if (deptIds.length === 0) {
-    dropdown.innerHTML = `
-        <li class="dropdown-item text-muted">
-            Loading...
-        </li>`;
-
-    label.textContent = "All Employees";
-
-    return;
+    url += `?department_ids=${deptIds.join(",")}`;
   }
 
   fetch(url)
@@ -655,76 +644,86 @@ function loadEmployeeDropdown(deptIds = []) {
     .then((users) => {
       dropdown.innerHTML = "";
 
+      const isTaskDistribution = chartType === "pie";
+
+      // ==========================================
+      // ALL EMPLOYEES
+      // ==========================================
+
       dropdown.innerHTML += `
-                <li>
-                    <label class="dropdown-item">
-                        <input
-                            type="radio"
-                            name="employeeFilter"
-                            class="employee-radio"
-                            value="">
-                        All Employees
-                    </label>
-                </li>
-            `;
+        <li>
+          <label class="dropdown-item d-flex align-items-center gap-2">
+            <input
+              type="${isTaskDistribution ? "checkbox" : "radio"}"
+              name="${isTaskDistribution ? "employeeFilter[]" : "employeeFilter"}"
+              class="${isTaskDistribution ? "employee-checkbox" : "employee-radio"}"
+              value="all"
+            >
+            <strong>All Employees</strong>
+          </label>
+        </li>
+      `;
+
+      // ==========================================
+      // EMPLOYEES
+      // ==========================================
 
       users.forEach((user) => {
         dropdown.innerHTML += `
-                    <li>
-                        <label class="dropdown-item">
-                            <input
-                                type="radio"
-                                name="employeeFilter"
-                                class="employee-radio"
-                                value="${user.id}">
+          <li>
+            <label class="dropdown-item d-flex align-items-center gap-2">
 
-                            ${user.first_name} ${user.last_name}
-                        </label>
-                    </li>
-                `;
+              <input
+                type="${isTaskDistribution ? "checkbox" : "radio"}"
+                name="${isTaskDistribution ? "employeeFilter[]" : "employeeFilter"}"
+                class="${isTaskDistribution ? "employee-checkbox" : "employee-radio"}"
+                value="${user.id}"
+                data-name="${user.first_name} ${user.last_name}"
+              >
+
+              ${user.first_name} ${user.last_name}
+
+            </label>
+          </li>
+        `;
       });
+
+      label.textContent = "All Employees";
+    })
+    .catch((err) => {
+      console.error("Employee load error:", err);
+
+      dropdown.innerHTML = `
+        <li class="dropdown-item text-danger">
+          Error loading employees
+        </li>
+      `;
     });
 }
 
-// TEST VISIBILITY HELPER
-/*function updateEmployeeVisibility() {
-  const selectedDepts = getSelectedDepartments();
-
-  const container = document.getElementById("employeeFilterContainer");
-
-  if (
-    (chartType === "bar" || chartType === "pie") &&
-    selectedDepts.length > 0
-  ) {
-    container.style.display = "";
-
-    loadEmployeeDropdown(selectedDepts);
-  } else if (chartType === "aht") {
-    container.style.display = "";
-  } else {
-    container.style.display = "none";
-  }
-}*/
-
+// UPDATED FUNCTION (08/17/2026)
 function updateEmployeeVisibility() {
   const container = document.getElementById("employeeFilterContainer");
+
+  if (!container) return;
 
   switch (chartType) {
     case "bar":
       container.style.display = "";
-
       loadEmployeeDropdown(getSelectedDepartments());
+      break;
 
+    case "pie":
+      container.style.display = "";
+      loadEmployeeDropdown(getSelectedDepartments());
       break;
 
     case "aht":
       container.style.display = "";
-
       break;
 
     default:
       container.style.display = "none";
-
       break;
   }
 }
@@ -787,17 +786,81 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   document.addEventListener("change", function (e) {
-    if (!e.target.classList.contains("employee-radio")) return;
+    // ==========================================
+    // TASK DISTRIBUTION EMPLOYEE FILTER
+    // ==========================================
 
-    const label = document.getElementById("employeeDropdownLabel");
+    if (
+      chartType === "pie" &&
+      e.target.classList.contains("employee-checkbox")
+    ) {
+      const menu = document.getElementById("employeeDropdownMenu");
 
-    if (!label) return;
+      const label = document.getElementById("employeeDropdownLabel");
 
-    if (e.target.value === "") {
-      label.textContent = "All Employees";
-    } else {
-      label.textContent = e.target.parentElement.textContent.trim();
+      const allEmployee = menu.querySelector('.employee-checkbox[value="all"]');
+
+      // ==========================================
+      // ALL EMPLOYEES CHECKED
+      // ==========================================
+
+      if (e.target.value === "all" && e.target.checked) {
+        menu
+          .querySelectorAll('.employee-checkbox:not([value="all"])')
+          .forEach((cb) => {
+            cb.checked = false;
+          });
+      }
+
+      // ==========================================
+      // INDIVIDUAL EMPLOYEE CHECKED
+      // ==========================================
+      else if (e.target.value !== "all" && e.target.checked && allEmployee) {
+        allEmployee.checked = false;
+      }
+
+      // ==========================================
+      // UPDATE LABEL
+      // ==========================================
+
+      const selected = [...menu.querySelectorAll(".employee-checkbox:checked")];
+
+      if (selected.length === 0 || selected.some((cb) => cb.value === "all")) {
+        label.textContent = "All Employees";
+      } else {
+        const names = selected.map((cb) => cb.dataset.name);
+
+        label.textContent =
+          names.length <= 2
+            ? names.join(", ")
+            : `${names.length} Employees Selected`;
+      }
+
+      return;
     }
+
+    // ==========================================
+    // EXISTING EMPLOYEE RADIO HANDLER
+    // ==========================================
+
+    if (e.target.classList.contains("employee-radio")) {
+      const label = document.getElementById("employeeDropdownLabel");
+
+      if (!label) return;
+
+      if (e.target.value === "") {
+        label.textContent = "All Employees";
+      } else {
+        label.textContent = e.target.parentElement.textContent.trim();
+      }
+
+      return;
+    }
+
+    // ==========================================
+    // YOUR EXISTING DEPARTMENT/BILLING/AHT
+    // HANDLERS CONTINUE BELOW HERE
+    // ==========================================
   });
 
   // FOR DOCUMENT DROPDOWN FILTER
@@ -970,7 +1033,7 @@ document.addEventListener("DOMContentLoaded", () => {
   if (fallbackEl) fallbackEl.style.display = "block";
 
   // Populate month selector (last 12 months)
-  const monthSel = document.getElementById("monthSelector");
+  /*const monthSel = document.getElementById("monthSelector");
 
   if (monthSel) {
     const today = new Date();
@@ -992,7 +1055,7 @@ document.addEventListener("DOMContentLoaded", () => {
     monthSel.addEventListener("change", () => {
       if (chartType === "pie") loadPieChart();
     });
-  }
+  }*/
 
   const chartTypeDropdown = document.getElementById("chartTypeDropdown");
 
@@ -1123,8 +1186,13 @@ document.addEventListener("DOMContentLoaded", () => {
         }
 
         // Hide AHT-only filters
-        document.getElementById("employeeFilterContainer").style.display =
-          "none";
+        if (chartType === "bar" || chartType === "pie") {
+          document.getElementById("employeeFilterContainer").style.display = "";
+        } else {
+          document.getElementById("employeeFilterContainer").style.display =
+            "none";
+        }
+
         document.getElementById("workModeFilterContainer").style.display =
           "none";
         document.getElementById("taskFilterContainer").style.display = "none";
@@ -1185,7 +1253,7 @@ document.addEventListener("DOMContentLoaded", () => {
       if (monthFilter) monthFilter.style.display = "none";
       loadBarChart();
     } else if (chartType === "pie") {
-      if (monthFilter) monthFilter.style.display = "block";
+      if (monthFilter) monthFilter.style.display = "none";
       loadPieChart();
     } else if (chartType === "aht") {
       if (monthFilter) monthFilter.style.display = "none";
@@ -1441,10 +1509,8 @@ ${deptName} – Monthly FTE Report
       .finally(() => hideLoader());
   }
 
-  // Pie chart
+  // Pie chart (UPDATED FUNCTION 08/17/2026)
   function loadPieChart() {
-    //document.getElementById("ahtTableContainer").style.display = "none";
-
     document.getElementById("fteContent").style.display = "none";
     document.getElementById("billingContent").style.display = "block";
 
@@ -1456,40 +1522,83 @@ ${deptName} – Monthly FTE Report
     ahtTable.style.display = "none";
     ahtTable.innerHTML = "";
 
-    const selectedDepts = getSelectedDepartments();
+    // ==========================================
+    // DATE RANGE
+    // ==========================================
 
-    if (selectedDepts.includes("all") || selectedDepts.length !== 1) {
-      alert(
-        "Task distribution requires exactly one department. Please select a single department.",
-      );
+    const start = document.getElementById("bar_Start_Date").value;
+
+    const end = document.getElementById("bar_End_Date").value;
+
+    if (!start || !end) {
+      alert("Please select a start date and end date.");
+
       return;
     }
 
-    const [year, month] = monthSel.value.split("-");
-    const employeeId = getSelectedEmployee();
+    // ==========================================
+    // DEPARTMENTS
+    // ==========================================
+
+    const selectedDepts = getSelectedDepartments();
+
+    // ==========================================
+    // EMPLOYEES
+    // ==========================================
+
+    const selectedEmployees = getSelectedEmployees();
+
+    // ==========================================
+    // LOADING
+    // ==========================================
+
     showLoader();
 
-    let url = `../backend/client/fetch_pie_graph.php?dept=${selectedDepts[0]}&year=${year}&month=${month}`;
+    // ==========================================
+    // BUILD URL
+    // ==========================================
 
-    if (employeeId) {
-      url += `&user_id=${employeeId}`;
+    let url =
+      `../backend/client/fetch_pie_graph.php` +
+      `?start_date=${encodeURIComponent(start)}` +
+      `&end_date=${encodeURIComponent(end)}`;
+
+    // Departments
+
+    if (selectedDepts.length > 0 && !selectedDepts.includes("all")) {
+      url += `&department_ids=${selectedDepts.join(",")}`;
     }
+
+    // Employees
+
+    if (selectedEmployees.length > 0) {
+      url += `&user_ids=${selectedEmployees.join(",")}`;
+    }
+
+    console.log("TASK DISTRIBUTION FILTER:", {
+      startDate: start,
+      endDate: end,
+      departments: selectedDepts,
+      employees: selectedEmployees,
+      url: url,
+    });
+
+    // ==========================================
+    // FETCH
+    // ==========================================
 
     fetch(url)
       .then((res) => res.json())
-      .then((data) => {
-        /*if (!data.success || !data.labels || data.labels.length === 0) {
-        document.getElementById("visualizationChart").style.display = "none";
-        document.getElementById("chartFallback").style.display = "block";
-        document.getElementById("taskList").innerHTML =
-          "<p class='text-muted fst-italic text-center'>No task data available for this period.</p>";
-        return;
-      }*/
 
+      .then((data) => {
         const total = (data.values || []).reduce(
           (a, b) => a + Number(b || 0),
           0,
         );
+
+        // ========================================
+        // NO DATA
+        // ========================================
 
         if (
           !data.success ||
@@ -1498,15 +1607,22 @@ ${deptName} – Monthly FTE Report
           total === 0
         ) {
           if (chartEl) chartEl.style.display = "none";
+
           if (fallbackEl) fallbackEl.style.display = "block";
 
-          document.getElementById("billingContent").innerHTML =
-            "<p class='text-muted fst-italic text-center'>No measurable task hours for this period.</p>";
+          document.getElementById("billingContent").innerHTML = `
+          <p class="text-muted fst-italic text-center">
+            No measurable task hours for this period.
+          </p>
+          `;
 
           return;
         }
 
-        // Chart colors
+        // ========================================
+        // COLORS
+        // ========================================
+
         const colors = [
           "#ff6384",
           "#36a2eb",
@@ -1517,23 +1633,40 @@ ${deptName} – Monthly FTE Report
           "#c9cbcf",
         ];
 
-        const chartTitle = data.employeeName
-          ? `${data.employeeName} — Task Distribution`
-          : `${data.deptName} Department — Task Distribution`;
+        // ========================================
+        // TITLE
+        // ========================================
+
+        let chartTitle;
+
+        if (data.employeeNames?.length === 1) {
+          chartTitle = `${data.employeeNames[0]} — Task Distribution`;
+        } else if (data.employeeNames?.length > 1) {
+          chartTitle = `${data.employeeNames.length} Employees — Task Distribution`;
+        } else {
+          chartTitle = `${data.deptName} — Task Distribution`;
+        }
+
+        // ========================================
+        // RENDER
+        // ========================================
 
         renderChart("pie", data.labels, data.values, chartTitle, colors);
-        renderTaskList(
-          data.list,
 
-          colors,
-
-          data.deptName,
-
-          data.employeeName,
-        );
+        renderTaskList(data.list, colors, data.deptName, data.employeeName);
       })
-      .catch((err) => console.error("Pie chart error:", err))
-      .finally(() => hideLoader());
+
+      .catch((err) => {
+        console.error("Task Distribution error:", err);
+
+        if (chartEl) chartEl.style.display = "none";
+
+        if (fallbackEl) fallbackEl.style.display = "block";
+      })
+
+      .finally(() => {
+        hideLoader();
+      });
   }
 
   //FOR TESTING
@@ -1895,7 +2028,6 @@ ${
   // ================================================
   // FOR BILLING CHART FUNCTION (LOAD BILLING SUMMARY)
   // ================================================
-
 
   function loadBillingSummary(start, end) {
     //NEW VARIABLES FOR THE TITLE
@@ -2353,20 +2485,6 @@ Select Department First
 
         if (!workMode) {
           alert("Please select a work mode.");
-          return;
-        }
-      }
-
-      if (chartType === "pie") {
-        const selectedDepts = getSelectedDepartments();
-
-        if (selectedDepts.length === 0) {
-          alert("Please select a department.");
-          return;
-        }
-
-        if (selectedDepts.includes("all") || selectedDepts.length !== 1) {
-          alert("Task Distribution requires exactly one department.");
           return;
         }
       }
