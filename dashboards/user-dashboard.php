@@ -65,12 +65,12 @@ $loggedInUserRole = $_SESSION['role'];
     <!-----HEADER------>
 
     <header class="header">
-        <img src="../assets/RESONO_logo_edited.png" width="40px" alt="Resono logo">
+        <img src="../assets/RESONO_plus_edited.png" width="70px" alt="Resono logo">
         <div class="time-container text-center">
             <h5 id="live-date" class="fw-bold"></h5>
             <h6 id="live-time" class="text-muted"></h6>
         </div>
-        <a href="../backend/logout.php" onclick="return confirm('Are you sure you want to log out?')"><button class="btn-logout"><i class="fa-solid fa-right-from-bracket"></i></button></a>
+        <a href="../backend/logout.php" onclick="return confirm('Are you sure you want to log out?')"><button class="btn-logout" data-bs-toggle="tooltip" data-bs-placement="top" title="Logout button"><i class="fa-solid fa-right-from-bracket"></i></button></a>
     </header>
 
     <!---SIDEBAR--->
@@ -582,7 +582,7 @@ $loggedInUserRole = $_SESSION['role'];
 
         <!-- DTR AMENDMENT PAGE -->
         <div id="dtr-amendment-page" class="page-content">
-            <div class="main-title">
+            <div class="main-title mb-3">
                 <h1 class="fw-bold">DTR AMENDMENT REQUESTS</h1>
             </div>
             <table class="table table-striped">

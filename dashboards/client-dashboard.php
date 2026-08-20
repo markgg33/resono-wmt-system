@@ -70,7 +70,7 @@ $loggedInUserRole = $_SESSION['role'];
                 <h5 id="live-date" class="fw-bold"></h5>
                 <h6 id="live-time" class="text-muted"></h6>
             </div>
-            <a href="../backend/logout.php" onclick="return confirm('Are you sure you want to log out?')"><button class="btn-logout"><i class="fa-solid fa-right-from-bracket"></i></button></a>
+            <a href="../backend/logout.php" onclick="return confirm('Are you sure you want to log out?')"><button class=""><i class="fa-solid fa-right-from-bracket"></i></button></a>
         </header>
 
         <!---SIDEBAR--->

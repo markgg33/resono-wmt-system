@@ -30,7 +30,7 @@
     <div class="container d-flex justify-content-center align-items-center vh-100">
         <div class="card p-4 shadow" data-aos="fade-up">
             <div class="image-center">
-                <img src="assets/RESONO_logo_edited.png" alt="" width="100px">
+                <img src="assets/RESONO_plus_edited.png" alt="" width="150px">
             </div>
             <br>
             <form id="loginForm">
