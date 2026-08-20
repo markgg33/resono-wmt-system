@@ -46,7 +46,7 @@ include "../modals/wmt-success-modal.php";
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Admin Dashboard</title>
+    <title>NEXUS - My Dashboard</title>
     <!---CSS--->
     <link rel="stylesheet" href="../css/global.css">
     <!---ICON--->
@@ -89,7 +89,7 @@ include "../modals/wmt-success-modal.php";
 
         <!---HEADER--->
         <header class="header">
-            <img src="../assets/RESONO_plus_edited.png" width="70px" alt="">
+            <img src="../assets/RESONO_plus_edited.png" width="70px" alt="Resono Plus logo">
             <!-- 🕐 TIMEZONE INDICATOR: Shows PH time to prevent timezone confusion -->
             <!---small id="phServerTimeDisplay" style="font-size: 0.75rem; color: #6c757d;"></small--->
             <div class="time-container text-center">
@@ -872,6 +872,7 @@ include "../modals/wmt-success-modal.php";
                                         <th>Total Time Spent</th>
                                         <th>Remarks</th>
                                         <th>Volume</th>
+                                        <th>HOOP</th>
                                     </tr>
                                 </thead>
                                 <tbody></tbody>

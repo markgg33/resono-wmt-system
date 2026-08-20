@@ -28,7 +28,7 @@ $loggedInUserRole = $_SESSION['role'];
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>User Dashboard</title>
+    <title>NEXUS - My Dashboard</title>
     <!---CSS--->
     <link rel="stylesheet" href="../css/global.css">
     <!---ICON--->
@@ -65,7 +65,7 @@ $loggedInUserRole = $_SESSION['role'];
     <!-----HEADER------>
 
     <header class="header">
-        <img src="../assets/RESONO_plus_edited.png" width="70px" alt="Resono logo">
+        <img src="../assets/RESONO_plus_edited.png" width="70px" alt="Resono Plus logo">
         <div class="time-container text-center">
             <h5 id="live-date" class="fw-bold"></h5>
             <h6 id="live-time" class="text-muted"></h6>

@@ -27,52 +27,123 @@
 <body>
 
 
-    <div class="container d-flex justify-content-center align-items-center vh-100">
-        <div class="card p-4 shadow" data-aos="fade-up">
-            <div class="image-center">
-                <img src="assets/RESONO_plus_edited.png" alt="" width="150px">
+    <div class="login-page">
+
+        <!-- LEFT BRANDING PANEL -->
+        <div class="login-branding">
+            <div class="branding-content">
+
+                <img
+                    src="assets/RESONO_plus_edited.png"
+                    alt="Resono"
+                    class="branding-logo">
+
+                <h1>
+                    <span class="plus-letter">P</span>rotocol
+                    <span class="separator">|</span>
+                    <span class="plus-letter">L</span>evel-<span class="plus-letter">U</span>p
+                    <span class="separator">|</span>
+                    <span class="plus-letter">S</span>cale
+                </h1>
+
+                <p>
+                    Manage your work, track your progress,
+                    and stay connected with your team.
+                </p>
+
             </div>
-            <br>
-            <form id="loginForm">
-                <!-- FOR EMAIL INPUT -->
-                <div class="mb-3">
-                    <label for="email" class="form-label">Email address</label>
-                    <input
-                        type="email"
-                        class="form-control"
-                        id="email"
-                        name="email"
-                        placeholder="you@example.com"
-                        required />
+
+            <div class="branding-footer">
+                <span>© 2026 Resono</span>
+            </div>
+        </div>
+
+
+        <!-- RIGHT LOGIN PANEL -->
+        <div class="login-panel">
+
+            <div class="login-card" data-aos="fade-up">
+
+                <!-- Logo shown only on mobile -->
+                <div class="login-mobile-logo">
+                    <img src="assets/RESONO_plus_edited.png" alt="Resono" />
                 </div>
 
-                <!-- FOR PASSWORD INPUT -->
-                <div class="mb-3">
-                    <label for="password" class="form-label">Password</label>
-                    <div class="input-group">
+                <div class="login-header text-center">
+                    <h2>Welcome back</h2>
+                    <p>Sign in to continue to your account.</p>
+                </div>
+
+                <form id="loginForm">
+
+                    <!-- EMAIL -->
+                    <div class="mb-3">
+                        <label for="email" class="form-label">
+                            Email address
+                        </label>
+
                         <input
-                            type="password"
+                            type="email"
                             class="form-control"
-                            id="password"
-                            name="password"
-                            placeholder="Enter your password"
+                            id="email"
+                            name="email"
+                            placeholder="you@example.com"
                             required />
-                        <span class="input-group-text toggle-password" onclick="togglePassword('password')">
-                            <i class="fa-solid fa-eye-slash"></i>
-                        </span>
                     </div>
 
+
+                    <!-- PASSWORD -->
+                    <div class="mb-3">
+
+                        <label for="password" class="form-label">
+                            Password
+                        </label>
+
+                        <div class="input-group">
+
+                            <input
+                                type="password"
+                                class="form-control"
+                                id="password"
+                                name="password"
+                                placeholder="Enter your password"
+                                required />
+
+                            <span
+                                class="input-group-text toggle-password"
+                                onclick="togglePassword('password')">
+
+                                <i class="fa-solid fa-eye-slash"></i>
+
+                            </span>
+
+                        </div>
+
+                    </div>
+
+
+                    <!-- LOGIN -->
+                    <button
+                        type="submit"
+                        class="btn-login w-100">
+
+                        Login
+
+                    </button>
+
+                </form>
+
+                <div
+                    id="loginError"
+                    class="text-danger text-center mt-3"
+                    style="display: none;">
                 </div>
-                <!-- Submit Button -->
-                <button type="submit" class="btn-login w-100">Login</button>
-            </form>
 
-            <!---a href="#" class="forgot-password-link mt-3 text-center">Forgot Password?</a--->
+            </div>
 
-            <div id="loginError" class="text-danger text-center mt-2" style="display: none;"></div>
         </div>
-    </div>
 
+    </div>
 
 
     <!---JS LINKS HERE--->
