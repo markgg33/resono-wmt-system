@@ -290,20 +290,81 @@ document.addEventListener("DOMContentLoaded", function () {
   // 📄 PAGINATION BUTTONS
   // ============================================
   function renderPagination(total, page, limit) {
+    if (!paginationContainer) return;
+
     paginationContainer.innerHTML = "";
     const totalPages = Math.ceil(total / limit);
+    if (totalPages <= 1) return;
 
-    for (let i = 1; i <= totalPages; i++) {
+    const maxVisible = 5;
+    let startPage = Math.max(1, page - 2);
+    let endPage = Math.min(totalPages, startPage + maxVisible - 1);
+
+    if (endPage - startPage + 1 < maxVisible) {
+      startPage = Math.max(1, endPage - maxVisible + 1);
+    }
+
+    const addPageButton = (pageNumber) => {
       const btn = document.createElement("button");
       btn.className = `btn btn-sm ${
-        i === page ? "btn-success" : "btn-outline-success"
+        pageNumber === page ? "btn-success" : "btn-outline-success"
       } m-1`;
-      btn.textContent = i;
+      btn.textContent = pageNumber;
       btn.addEventListener("click", () => {
-        currentPage = i;
+        currentPage = pageNumber;
         loadTaskInsertions(currentPage, searchInput.value, statusFilter.value);
       });
       paginationContainer.appendChild(btn);
+    };
+
+    if (page > 1) {
+      const prevBtn = document.createElement("button");
+      prevBtn.className = "btn btn-sm btn-outline-success m-1";
+      prevBtn.textContent = "Previous";
+      prevBtn.addEventListener("click", () => {
+        if (currentPage > 1) {
+          currentPage -= 1;
+          loadTaskInsertions(currentPage, searchInput.value, statusFilter.value);
+        }
+      });
+      paginationContainer.appendChild(prevBtn);
+    }
+
+    if (startPage > 1) {
+      addPageButton(1);
+      if (startPage > 2) {
+        const ellipsis = document.createElement("span");
+        ellipsis.className = "mx-1 text-muted";
+        ellipsis.textContent = "…";
+        paginationContainer.appendChild(ellipsis);
+      }
+    }
+
+    for (let i = startPage; i <= endPage; i++) {
+      addPageButton(i);
+    }
+
+    if (endPage < totalPages) {
+      if (endPage < totalPages - 1) {
+        const ellipsis = document.createElement("span");
+        ellipsis.className = "mx-1 text-muted";
+        ellipsis.textContent = "…";
+        paginationContainer.appendChild(ellipsis);
+      }
+      addPageButton(totalPages);
+    }
+
+    if (page < totalPages) {
+      const nextBtn = document.createElement("button");
+      nextBtn.className = "btn btn-sm btn-outline-success m-1";
+      nextBtn.textContent = "Next";
+      nextBtn.addEventListener("click", () => {
+        if (currentPage < totalPages) {
+          currentPage += 1;
+          loadTaskInsertions(currentPage, searchInput.value, statusFilter.value);
+        }
+      });
+      paginationContainer.appendChild(nextBtn);
     }
   }
 

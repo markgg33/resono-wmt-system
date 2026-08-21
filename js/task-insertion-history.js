@@ -3,9 +3,9 @@
 // ============================================
 document.addEventListener("DOMContentLoaded", function () {
   const tableBody = document.getElementById("task-insertion-history-table");
-  const paginationContainer = document.getElementById("history-pagination"); // ✅ FIXED ID
-  const searchInput = document.getElementById("searchRequest"); // ✅ FIXED ID (matches HTML)
-  const statusFilter = document.getElementById("filterStatus"); // ✅ FIXED ID (matches HTML)
+  const paginationContainer = document.getElementById("history-pagination");
+  const searchInput = document.getElementById("searchRequest");
+  const statusFilter = document.getElementById("filterStatus");
 
   let currentPage = 1;
   const limit = 10;
@@ -14,10 +14,12 @@ document.addEventListener("DOMContentLoaded", function () {
   // 🔍 LOAD DATA FUNCTION
   // ============================================
   function loadHistory(page = 1, search = "", status = "All") {
-    tableBody.innerHTML = `
-      <tr>
-        <td colspan="9" class="text-center text-muted">Loading...</td>
-      </tr>`;
+    if (tableBody) {
+      tableBody.innerHTML = `
+        <tr>
+          <td colspan="9" class="text-center text-muted">Loading...</td>
+        </tr>`;
+    }
 
     fetch(
       `../backend/dtr-requests/get_task_insertion_history.php?page=${page}&limit=${limit}&search=${encodeURIComponent(
@@ -26,60 +28,73 @@ document.addEventListener("DOMContentLoaded", function () {
     )
       .then((res) => res.json())
       .then((data) => {
-        tableBody.innerHTML = "";
+        if (tableBody) {
+          tableBody.innerHTML = "";
+        }
 
         if (!data.success) {
-          tableBody.innerHTML = `<tr><td colspan="9" class="text-center text-danger">${
-            data.message || "Error loading data"
-          }</td></tr>`;
+          if (tableBody) {
+            tableBody.innerHTML = `<tr><td colspan="9" class="text-center text-danger">${
+              data.message || "Error loading data"
+            }</td></tr>`;
+          }
+          if (paginationContainer) {
+            paginationContainer.innerHTML = "";
+          }
           return;
         }
 
         const requests = data.requests || [];
         if (!requests.length) {
-          tableBody.innerHTML = `<tr><td colspan="9" class="text-center text-muted">No task insertion history found.</td></tr>`;
-          paginationContainer.innerHTML = "";
+          if (tableBody) {
+            tableBody.innerHTML = `<tr><td colspan="9" class="text-center text-muted">No task insertion history found.</td></tr>`;
+          }
+          if (paginationContainer) {
+            paginationContainer.innerHTML = "";
+          }
           return;
         }
 
         // ============================================
         // 🧾 RENDER TABLE ROWS
         // ============================================
-        requests.forEach((req) => {
-          const processedBy =
-            req.processed_by_name && req.processed_by_name.trim()
-              ? req.processed_by_name
+        if (tableBody) {
+          requests.forEach((req) => {
+            const processedBy =
+              req.processed_by_name && req.processed_by_name.trim()
+                ? req.processed_by_name
+                : "-";
+            const processedAt = req.processed_at
+              ? new Date(req.processed_at).toLocaleString()
               : "-";
-          const processedAt = req.processed_at
-            ? new Date(req.processed_at).toLocaleString()
-            : "-";
 
-          const start = req.start_time ? req.start_time.slice(0, 5) : "-";
-          const end = req.end_time ? req.end_time.slice(0, 5) : "-";
+            const start = req.start_time ? req.start_time.slice(0, 5) : "-";
+            const end = req.end_time ? req.end_time.slice(0, 5) : "-";
 
-          const statusClass =
-            req.status === "Approved"
-              ? "bg-success"
-              : req.status === "Rejected"
-              ? "bg-danger"
-              : "bg-warning text-dark";
+            const statusClass =
+              req.status === "Approved"
+                ? "bg-success"
+                : req.status === "Rejected"
+                ? "bg-danger"
+                : "bg-warning text-dark";
 
-          const tr = document.createElement("tr");
-          tr.innerHTML = `
-            <td><span class="badge bg-success">${
-              req.request_uid || "-"
-            }</span></td>
-            <td>${req.date || "-"}</td>
-            <td>${req.work_mode || "-"}</td>
-            <td>${req.task_desc || "-"}</td>
-            <td>${start}</td>
-            <td>${end}</td>
-            <td><span class="badge ${statusClass}">${req.status}</span></td>
-            <td>${processedBy}<br><small class="text-muted">${processedAt}</small></td>
-            <td>${req.remarks || "-"}</td>
-          `;
-          tableBody.appendChild(tr);
-        });
+            const tr = document.createElement("tr");
+            tr.innerHTML = `
+              <td><span class="badge bg-success">${
+                req.request_uid || "-"
+              }</span></td>
+              <td>${req.date || "-"}</td>
+              <td>${req.work_mode || "-"}</td>
+              <td>${req.task_desc || "-"}</td>
+              <td>${start}</td>
+              <td>${end}</td>
+              <td><span class="badge ${statusClass}">${req.status}</span></td>
+              <td>${processedBy}<br><small class="text-muted">${processedAt}</small></td>
+              <td>${req.remarks || "-"}</td>
+            `;
+            tableBody.appendChild(tr);
+          });
+        }
 
         // ============================================
         // 📄 PAGINATION
@@ -89,7 +104,12 @@ document.addEventListener("DOMContentLoaded", function () {
       })
       .catch((err) => {
         console.error("Error loading task insertion history:", err);
-        tableBody.innerHTML = `<tr><td colspan="9" class="text-center text-danger">Error loading data.</td></tr>`;
+        if (tableBody) {
+          tableBody.innerHTML = `<tr><td colspan="9" class="text-center text-danger">Error loading data.</td></tr>`;
+        }
+        if (paginationContainer) {
+          paginationContainer.innerHTML = "";
+        }
       });
   }
 
@@ -97,18 +117,53 @@ document.addEventListener("DOMContentLoaded", function () {
   // 📄 PAGINATION BUTTONS
   // ============================================
   function renderPagination(totalPages, currentPage) {
-    paginationContainer.innerHTML = "";
+    if (!paginationContainer) return;
 
-    for (let i = 1; i <= totalPages; i++) {
+    paginationContainer.innerHTML = "";
+    if (totalPages <= 1) return;
+
+    const maxVisible = 5;
+    let startPage = Math.max(1, currentPage - 2);
+    let endPage = Math.min(totalPages, startPage + maxVisible - 1);
+
+    if (endPage - startPage + 1 < maxVisible) {
+      startPage = Math.max(1, endPage - maxVisible + 1);
+    }
+
+    const addPageButton = (page) => {
       const btn = document.createElement("button");
       btn.className = `btn btn-sm ${
-        i === currentPage ? "btn-success" : "btn-outline-success"
+        page === currentPage ? "btn-success" : "btn-outline-success"
       } m-1`;
-      btn.textContent = i;
+      btn.textContent = page;
       btn.addEventListener("click", () => {
-        loadHistory(i, searchInput.value, statusFilter.value);
+        loadHistory(page, searchInput?.value || "", statusFilter?.value || "All");
       });
       paginationContainer.appendChild(btn);
+    };
+
+    if (startPage > 1) {
+      addPageButton(1);
+      if (startPage > 2) {
+        const dots = document.createElement("span");
+        dots.className = "mx-1 text-muted";
+        dots.textContent = "…";
+        paginationContainer.appendChild(dots);
+      }
+    }
+
+    for (let i = startPage; i <= endPage; i++) {
+      addPageButton(i);
+    }
+
+    if (endPage < totalPages) {
+      if (endPage < totalPages - 1) {
+        const dots = document.createElement("span");
+        dots.className = "mx-1 text-muted";
+        dots.textContent = "…";
+        paginationContainer.appendChild(dots);
+      }
+      addPageButton(totalPages);
     }
   }
 
@@ -117,12 +172,12 @@ document.addEventListener("DOMContentLoaded", function () {
   // ============================================
   searchInput?.addEventListener("input", (e) => {
     currentPage = 1;
-    loadHistory(currentPage, e.target.value, statusFilter.value);
+    loadHistory(currentPage, e.target.value, statusFilter?.value || "All");
   });
 
   statusFilter?.addEventListener("change", (e) => {
     currentPage = 1;
-    loadHistory(currentPage, searchInput.value, e.target.value);
+    loadHistory(currentPage, searchInput?.value || "", e.target.value);
   });
 
   // ============================================

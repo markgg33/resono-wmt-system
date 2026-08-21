@@ -92,7 +92,7 @@ function loadRecipients(target = "#recipientSelect", selectedId = null) {
 // MAIN MODULE
 // ===========================
 const userAmendment = (() => {
-  const rowsPerPage = 5;
+  const rowsPerPage = 10;
   let allRequests = [];
 
   // Load and render requests with pagination
@@ -167,26 +167,12 @@ const userAmendment = (() => {
         `);
         });
 
-        // Pagination UI
-        if (totalPages > 1) {
-          let paginationHTML = `
-          <nav aria-label="Page navigation">
-            <ul class="pagination justify-content-center mt-3">
-        `;
-          for (let i = 1; i <= totalPages; i++) {
-            paginationHTML += `
-            <li class="page-item ${i === page ? "active" : ""}">
-              <button class="page-link" data-page="${i}">${i}</button>
-            </li>`;
-          }
-          paginationHTML += `</ul></nav>`;
-          pagination.html(paginationHTML);
-
-          $(".page-link").on("click", function () {
-            const newPage = parseInt($(this).data("page"));
-            loadUserAmendments(newPage);
-          });
-        }
+        ResonoPagination.render(pagination.get(0), {
+          currentPage: page,
+          totalPages,
+          label: "My amendments pagination",
+          onChange: (selectedPage) => loadUserAmendments(selectedPage),
+        });
       }
     );
   }
