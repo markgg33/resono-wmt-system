@@ -297,7 +297,8 @@ $headers = [
     "VOLUME",
     "LOB",
     "WEEK ENDING",
-    "BILLING CATEGORY"
+    "BILLING CATEGORY",
+    "HOOP"
 ];
 $sheet->fromArray($headers, null, "A1");
 $rowNum = 2;
@@ -400,6 +401,25 @@ foreach ($users as $user) {
         $sheet->setCellValue("I{$rowNum}", $isAll ? $primaryDept : $deptName);
         $sheet->setCellValue("J{$rowNum}", $weekEnding);
         $sheet->setCellValue("K{$rowNum}", $billingCategory);
+        $sheet->setCellValue(
+            "L{$rowNum}",
+            ((int)($log['hoop_eligible'] ?? 0) === 1) ? "YES" : "NO"
+        );
+        
+        if ((int)($log['hoop_eligible'] ?? 0) === 1) {
+
+            $sheet->getStyle("A{$rowNum}:L{$rowNum}")
+                ->getFill()
+                ->setFillType(
+                    \PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID
+                )
+                ->getStartColor()
+                ->setARGB('FFF2CC');
+
+            $sheet->getStyle("L{$rowNum}")
+                ->getFont()
+                ->setBold(true);
+        }
 
         $sheet->getStyle("B{$rowNum}")
             ->getNumberFormat()->setFormatCode(NumberFormat::FORMAT_DATE_YYYYMMDD);
@@ -417,7 +437,7 @@ foreach ($users as $user) {
 }
 
 // Auto-size columns
-foreach (range('A', 'K') as $col) {
+foreach (range('A', 'L') as $col) {
     $sheet->getColumnDimension($col)->setAutoSize(true);
 }
 
@@ -477,7 +497,8 @@ function getLogs($conn, $userId, $monthStart, $monthEnd)
             end_time,
             total_duration,
             remarks,
-            COALESCE(volume_remark, '-') AS volume_remark
+            COALESCE(volume_remark, '-') AS volume_remark,
+            hoop_eligible
         FROM task_logs
         WHERE user_id = ?
           AND work_date BETWEEN ? AND ?
@@ -495,7 +516,8 @@ function getLogs($conn, $userId, $monthStart, $monthEnd)
             end_time,
             total_duration,
             remarks,
-            '-' AS volume_remark
+            '-' AS volume_remark,
+            hoop_eligible
         FROM task_logs_archive
         WHERE user_id = ?
           AND work_date BETWEEN ? AND ?

@@ -224,7 +224,8 @@ $headers = [
     "VOLUME",
     "LOB",
     "WEEK ENDING",
-    "BILLING CATEGORY"
+    "BILLING CATEGORY",
+    "HOOP"
 ];
 $sheet->fromArray($headers, null, "A1");
 
@@ -255,7 +256,7 @@ foreach ($logs as $log) {
         )
         : null;*/
 
-    
+
     $endDateForExport = $log['end_date'] ?? $log['date'];
 
     if (
@@ -300,6 +301,28 @@ foreach ($logs as $log) {
     $sheet->setCellValue("J{$rowNum}", $weekEnding);
     $sheet->setCellValue("K{$rowNum}", $billingCategory);
 
+    // HOOP
+    $sheet->setCellValue(
+        "L{$rowNum}",
+        ((int)($log['hoop_eligible'] ?? 0) === 1) ? "YES" : "NO"
+    );
+
+    // Highlight HOOP-eligible tasks
+    if ((int)($log['hoop_eligible'] ?? 0) === 1) {
+
+        $sheet->getStyle("A{$rowNum}:L{$rowNum}")
+            ->getFill()
+            ->setFillType(
+                \PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID
+            )
+            ->getStartColor()
+            ->setARGB('FFF2CC');
+
+        $sheet->getStyle("L{$rowNum}")
+            ->getFont()
+            ->setBold(true);
+    }
+
     // ✅ Format as duration so it displays like time BUT sums correctly
     $sheet->getStyle("F{$rowNum}")
         ->getNumberFormat()
@@ -321,7 +344,7 @@ foreach ($logs as $log) {
 }
 
 // Auto-size columns
-foreach (range('A', 'K') as $col) {
+foreach (range('A', 'L') as $col) {
     $sheet->getColumnDimension($col)->setAutoSize(true);
 }
 
@@ -381,7 +404,8 @@ function getLogs($conn, $userId, $monthStart, $monthEnd)
             end_time,
             total_duration,
             remarks,
-            COALESCE(volume_remark, '-') AS volume_remark
+            COALESCE(volume_remark, '-') AS volume_remark,
+            hoop_eligible
         FROM task_logs
         WHERE user_id=? 
           AND work_date BETWEEN ? AND ?
@@ -399,7 +423,8 @@ function getLogs($conn, $userId, $monthStart, $monthEnd)
             end_time,
             total_duration,
             remarks,
-            '-' AS volume_remark
+            '-' AS volume_remark,
+            hoop_eligible
         FROM task_logs_archive
         WHERE user_id=? 
           AND work_date BETWEEN ? AND ?

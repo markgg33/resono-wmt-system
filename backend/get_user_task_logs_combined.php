@@ -402,6 +402,7 @@ SELECT
     TIME_FORMAT(t.total_duration, '%H:%i:00') AS total_duration,
     t.remarks,
     t.volume_remark,
+    t.hoop_eligible,
     t.source
 FROM (
     SELECT 
@@ -418,6 +419,7 @@ FROM (
         total_duration,
         remarks,
         volume_remark,
+        hoop_eligible,
         'active' AS source
     FROM task_logs
     WHERE user_id = ?
@@ -438,6 +440,7 @@ FROM (
         total_duration,
         remarks,
         volume_remark,
+        hoop_eligible,
         'archive' AS source
     FROM task_logs_archive
     WHERE user_id = ?
@@ -448,7 +451,16 @@ $filter
 ORDER BY
   t.work_date ASC,
   CASE WHEN LOWER(d.description) LIKE '%end shift%' THEN 1 ELSE 0 END ASC,
-  (TIME_TO_SEC(TIME_FORMAT(t.start_time, '%H:%i:00')) + CASE WHEN COALESCE(t.end_date, t.date, t.work_date) > t.work_date THEN 86400 ELSE 0 END) ASC,
+  (
+      TIME_TO_SEC(
+          TIME_FORMAT(t.start_time, '%H:%i:00')
+      )
+      + CASE
+          WHEN COALESCE(t.end_date, t.date, t.work_date) > t.work_date
+          THEN 86400
+          ELSE 0
+        END
+  ) ASC,
   t.id ASC
 ";
 

@@ -1,14 +1,14 @@
 03042026
 
-Notes: 
+Notes:
 
-Swapped 2 export files Activity Logs should display the list of tasks while individual logs displays per day 
+Swapped 2 export files Activity Logs should display the list of tasks while individual logs displays per day
 
 new consolidation modules added, backend and JS
 
 03102026
 
-admin-dashboard.php changes 
+admin-dashboard.php changes
 
 new files in consolidations folder
 
@@ -46,14 +46,14 @@ add_billing_category.php
 update_billing_category.php
 delete_billing_category.php
 
-03132026 
+03132026
 
 export_department_csv.php
 export_mtd_csv.php
 
 03142026
 
-toggle_billing_category_status.php new 
+toggle_billing_category_status.php new
 create-work-mode.js changes
 admin-dashboard.php changes
 export files (mtd and department csv)
@@ -83,7 +83,7 @@ get_single_announcement.php
 announcements.js
 
 admin-dashboard changes
-user-dashboard changes 
+user-dashboard changes
 
 03172026 (external commendation testing)
 
@@ -92,7 +92,7 @@ ADD sender_type ENUM('internal','external') DEFAULT 'internal',
 ADD external_email VARCHAR(150) NULL,
 ADD external_name VARCHAR(150) NULL;
 
-ALTER TABLE commendations 
+ALTER TABLE commendations
 MODIFY from_user_id INT NULL;
 
 external folder one in backend one in root (BACKLOG CODE)
@@ -104,7 +104,7 @@ external.js
 backend/external/submit_external_commendation.php
 verify_google_user.php
 get_commendations.php changes
-commendations-table.js changes 
+commendations-table.js changes
 
 get_single_commendation.php changes
 
@@ -138,8 +138,8 @@ update_tag_task.php (minor changes) deployed both stg and prod
 
 follow up: adjustment of work mode order (should be drag and drop for easier access for users)
 
-export files 
-															
+export files
+	
 start-tag-task removed btn-sm to edit button and amend
 
 create-work-mode.js removed delete button in work mode descriptions
@@ -151,14 +151,14 @@ deleteBtn.addEventListener("click", ...)
 <button class="btn btn-outline-danger d-none">Delete</button>
 
 
-03242026
+03242026 (done)
 
 changes with the task_descriptions db
 
 ALTER TABLE task_descriptions ADD COLUMN display_order INT DEFAULT 0;
 
 
-03252026
+03252026 (done)
 
 new JS plugin <script src="https://cdn.jsdelivr.net/npm/sortablejs@latest/Sortable.min.js"></script>
 
@@ -170,11 +170,11 @@ get_task_descriptions.php
 
 update_task_description.php
 
-03272026 
+03272026
 
 submit_overtime_request.php changes
 
-update_task_log.php changes	
+update_task_log.php changes
 
 start-tag-task.js
 
@@ -201,7 +201,7 @@ update_ot
 04142026 CHANGES
 
 NEW FILES CANCEL DELETE LEAVE REQUEST PHPS
-leave_requests.js changes 
+leave_requests.js changes
 approve_leave_request.php changes
 
 
@@ -262,7 +262,7 @@ data visualization.js
 04232026
 
 run ALTER TABLE task_descriptions ADD COLUMN display_order INT DEFAULT 0;
-added update_task_order.php 
+added update_task_order.php
 uploaded updated get_task_descriptions.php
 
 04242026
@@ -273,7 +273,7 @@ admin-dashboard.php added billing as an option
 
 
 04272026
-sidebar.js 
+sidebar.js
 data-visualization.js changes
 start-tag-task.js uploaded working version
 get_billing_by_department.php new file
@@ -416,15 +416,15 @@ external commendation frontend changes
 
 06112026
 
-external css js 
+external css js
 index.html
 
 
 06162026 (HUDDLE NOTES)
 
-ADD NEW REPORT AHT (AVERAGE HANDLING TIME) to analytics under chart type 
+ADD NEW REPORT AHT (AVERAGE HANDLING TIME) to analytics under chart type
 
-DROPDOWNS WILL BE CONVERTED WORK MODE (SINGLE SELECT) AND TAG (CHECKBOX) 
+DROPDOWNS WILL BE CONVERTED WORK MODE (SINGLE SELECT) AND TAG (CHECKBOX)
 
 ADD LABEL FOR THE BILLING CATEGORY
 
@@ -434,21 +434,21 @@ COMPUTATION FOR AHT SUM OF TOTAL HRS OF WORK MODE * 60 = CONVERTED TO MINUTES
 
 SUM OF TOTAL VOLUME OF WORK MODE = TOTAL VOLUME
 
-AHT = CONVERTED MINUTES / TOTAL VOLUME 
+AHT = CONVERTED MINUTES / TOTAL VOLUME
 
 SAME CHART - TASK - TOTAL MINUTES - TOTAL VOLUME = AHT
 
-External changes index/css/js 
+External changes index/css/js
 
 
 06172026
 
 (Amendment update)
 process_amendment.php
-submit_amendment.php 
+submit_amendment.php
 
 //FOR TESTING (OT revision)
-ot_validation_helpers.php 
+ot_validation_helpers.php
 submit ot php (added flag and new logic)
 uupdate ot request
 approve ot request
@@ -465,7 +465,7 @@ WORKMODE
 
 ADD STANDARD AHT (TASK DESCRIPTION CONTAINER)
 
-BILLING CATEGORY = ADD TASK = AHT 
+BILLING CATEGORY = ADD TASK = AHT
 
 GRAPH FOR AHT TO BE TABLE
 
@@ -507,7 +507,7 @@ new files (thank-you js php css)
 
 admin-dashboard.php changes in Analytics page
 data-visualization.js
-fetch_aht_graph.php	
+fetch_aht_graph.php
 get_analytics_employees.php
 
 07022026
@@ -520,7 +520,7 @@ admin dashboard changes
 
 global.css changes
 
-data-visualization.js changes	
+data-visualization.js changes
 
 fetch_aht_graph.php
 
@@ -544,13 +544,12 @@ TASK/S: implement individual production hours and task distribution like AHT
 
 files involve: fetch_bar_graph.php, data-visualization.js, possibly new structure for analytics page due to table is needed
 
-07092026
+07092026 (deployed in staging )
 
 get_montly_summary.php
 get_scheduler_matrix.php
 export_tracker_summary_xlsx.php
-export_department_tracker_summary_xlsx.php	
-
+export_department_tracker_summary_xlsx.php
 
 07102026 (will deploy to staging)
 
@@ -606,7 +605,116 @@ lib/aht_query.php
 
 ALIGNED MBR
 
-SME - Clinic taggings are in a new  WM for testing (CLINIC before) : SME - Conducting Training - Clinic 
+SME - Clinic taggings are in a new  WM for testing (CLINIC before) : SME - Conducting Training - Clinic
 PHARMACY - Mismatch taggings from Keylly June 4 and 10 (2 SME taggings are assigned to PHARMACY)(Team Huddle and Training)
 PORTFOLIO aligned (SME - Conducting Team Huddle - Portfolio assigned to PORTFOLIO) (Adjusted Kay's tagging of 23:58 - 01:58 duration of 1:40 to 2:00
 
+get_combined_request (infinityfree)
+
+add PHP error logs to identify issue in console.log
+
+
+08062026 (still in local) will deploy some of the changes in staging
+
+(deployed to production //needed)
+revised-user-requests.js (changed pagination row limit to 10)
+get_user_amendments.php (changed CASE into da.old_value in query due to mismatch of approved time and requested time)
+=============================================================================
+(Pagination for Users list)
+global.css
+index.css changes in color UI
+users-list.js
+
+08072026
+
+(OMNIROUTE) API: sk-cc4c2b85f067e4eb-3f0be5-19383b62
+task-insertion-history.js (removed error in console)
+task-insertion-management.js (revised excess pagination UI)
+task-insertion-request.js (updated to prod)
+admin-dashboard (added sweet alert)
+
+08082026
+
+revised index.css to align with the new root global color
+index.php (added global.css inside the html)
+
+08102026
+
+changes for fetch_billing_graph.php (FOR STAGING)
+data-visualization.js (FOR STAGING)
+
+08112026
+
+performed back up for nexus and uploaded the changes from august 10
+
+08132026
+
+pushed to git repository
+
+index.php (root login)
+get_user_amendments.php
+
+
+NEW API KEY: sk-cc4c2b85f067e4eb-942bc7-73bff8a6
+
+08142026
+
+NOTE: PULL STAGING updates TO PC VS CODE
+
+push to repository tomorrow:
+revised-user-requests.js
+task-insertionhistory.js
+task-insertion-management.js
+
+For checking tomorrow (ACHIEVED):
+get_user_amendments.php
+submit-amendment.php (Need to create a new function where the system will fetch the day's tagging and analyze it before dtr amendment approval)
+
+(IN STAGING)
+changes for unfiied-amendments.js
+revised process_amendment.php file (backed up / full revision and comment removal)
+
+08172026
+
+fetch_pie_graph.php CHANGES
+data-visualization.js
+
+08182026 (In staging)
+
+revised check_pending_requests_for_export.php
+get_ot_requests.php
+
+08202026 (Changes)
+
+index.php
+index.css
+admin,user, client dashboard replaced old logo with new logo
+admin.css
+js/js-session/login.js
+
+HOOP logic
+
+Alter task logs table and archive (optional)
+
+ALTER TABLE task_logs
+ADD COLUMN hoop_eligible TINYINT(1) NOT NULL DEFAULT 0
+AFTER volume_remark;
+
+ALTER TABLE task_logs_archive
+ADD COLUMN hoop_eligible TINYINT(1) NOT NULL DEFAULT 0
+AFTER volume_remark;
+
+get_user_task_logs_combined.php (added hoop eligible column)
+
+load-monthly-summary.js (changes)
+
+admin dashboard added HOOP inside user task logs view
+
+new file update_task_log_hoop.php
+
+login.js added shake for invalid auth
+
+08212026
+
+export_department_csv.php (adding hoop to the export)
+export_mtd_csv.php

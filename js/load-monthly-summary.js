@@ -1097,9 +1097,95 @@ async function loadDetailedTaskLogs({ validate = true } = {}) {
 
           row.insertCell(6).textContent = log.remarks || "";
           row.insertCell(7).textContent = log.volume_remark ?? "";
+          // =============================
+          // HOOP TOGGLE
+          // =============================
+          const hoopCell = row.insertCell(8);
+          hoopCell.className = "text-center align-middle";
+
+          const hoopWrapper = document.createElement("div");
+          hoopWrapper.className =
+            "form-check form-switch d-flex justify-content-center";
+
+          const hoopToggle = document.createElement("input");
+          hoopToggle.type = "checkbox";
+          hoopToggle.className = "form-check-input hoop-toggle";
+          hoopToggle.role = "switch";
+
+          hoopToggle.checked = Number(log.hoop_eligible) === 1;
+
+          // Store identifiers needed by backend
+          hoopToggle.dataset.logId = log.id;
+          hoopToggle.dataset.source = log.source;
+
+          // =============================
+          // HOOP CHANGE
+          // =============================
+          hoopToggle.addEventListener("change", async function () {
+            const toggle = this;
+
+            const newValue = toggle.checked ? 1 : 0;
+
+            const actionText =
+              newValue === 1
+                ? "mark this task as HOOP eligible"
+                : "remove HOOP eligibility from this task";
+
+            // =============================
+            // SHOW ALERT FIRST
+            // =============================
+            //confirmHOOPChange(actionText);
+
+            // Prevent multiple clicks while saving
+            toggle.disabled = true;
+
+            try {
+              const response = await fetch(
+                "../backend/update_task_log_hoop.php",
+                {
+                  method: "POST",
+                  headers: {
+                    "Content-Type": "application/json",
+                  },
+                  body: JSON.stringify({
+                    id: toggle.dataset.logId,
+                    source: toggle.dataset.source,
+                    hoop_eligible: newValue,
+                  }),
+                },
+              );
+
+              const result = await response.json();
+
+              if (result.status !== "success") {
+                // Revert if update failed
+                toggle.checked = !toggle.checked;
+
+                alert(result.message || "Failed to update HOOP status.");
+              }
+            } catch (error) {
+              console.error("HOOP update failed:", error);
+
+              // Revert toggle
+              toggle.checked = !toggle.checked;
+
+              alert("Unable to update HOOP status.");
+            } finally {
+              toggle.disabled = false;
+            }
+          });
+
+          hoopCell.appendChild(hoopWrapper);
+          hoopWrapper.appendChild(hoopToggle);
         });
       });
   } catch (err) {
     console.error("Failed to load detailed task logs:", err);
   }
+}
+
+// HOOP alert
+function confirmHOOPChange(actionText) {
+  alert(`You are about to ${actionText}.`);
+  return true;
 }
