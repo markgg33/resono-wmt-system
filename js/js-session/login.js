@@ -17,6 +17,12 @@ document.getElementById("loginForm").addEventListener("submit", function (e) {
         const errDiv = document.getElementById("loginError");
         errDiv.style.display = "block";
         errDiv.textContent = data.message;
+
+        const form = document.getElementById("loginForm");
+        form.classList.remove("shake");
+        void form.offsetWidth; // force reflow so animation restarts if triggered again
+        form.classList.add("shake");
+        form.addEventListener("animationend", () => form.classList.remove("shake"), { once: true });
       }
     })
     .catch((err) => console.error("Login error:", err));
