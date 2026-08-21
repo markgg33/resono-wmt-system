@@ -65,7 +65,7 @@ $loggedInUserRole = $_SESSION['role'];
     <!-----HEADER------>
 
     <header class="header">
-        <img src="../assets/RESONO_plus_edited.png" width="70px" alt="Resono Plus logo">
+        <img src="../assets/RESONO_logo_edited.png" width="50px" alt="Resono logo">
         <div class="time-container text-center">
             <h5 id="live-date" class="fw-bold"></h5>
             <h6 id="live-time" class="text-muted"></h6>

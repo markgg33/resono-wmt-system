@@ -89,7 +89,7 @@ include "../modals/wmt-success-modal.php";
 
         <!---HEADER--->
         <header class="header">
-            <img src="../assets/RESONO_plus_edited.png" width="70px" alt="Resono Plus logo">
+            <img src="../assets/RESONO_logo_edited.png" width="50px" alt="Resono logo">
             <!-- 🕐 TIMEZONE INDICATOR: Shows PH time to prevent timezone confusion -->
             <!---small id="phServerTimeDisplay" style="font-size: 0.75rem; color: #6c757d;"></small--->
             <div class="time-container text-center">
