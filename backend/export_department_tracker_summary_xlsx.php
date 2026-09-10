@@ -89,7 +89,15 @@ $headers = [
     "Theoretical Paid Hours",
     "Approved OT",
     "Actual Paid Hours",
-    "Remarks"
+    "Remarks",
+    "Demerits",
+    "Error Checking (Total Time)",
+    "Error Checking (Theoretical Time)",
+    "Undertime Checker",
+    "Undertime Remarks",
+    "Overtime Checker",
+    "Mins",
+    "OT Remarks"
 ];
 
 $sheet->fromArray($headers, null, 'A1');
@@ -102,7 +110,7 @@ $headerStyle = [
     ],
     'alignment' => ['horizontal' => Alignment::HORIZONTAL_CENTER]
 ];
-$sheet->getStyle("A1:S1")->applyFromArray($headerStyle);
+$sheet->getStyle("A1:AA1")->applyFromArray($headerStyle);
 
 $rowNum = 2;
 
@@ -281,6 +289,50 @@ foreach ($users as $u) {
         // Leave remarks
         $sheet->setCellValue("S{$rowNum}", $entry['remarks'] ?? '--');
 
+        // ---------------------------------------------------------
+        // Timekeeping validation / checking columns
+        // T = Demerits
+        // U = Error Checking (Total Time)
+        // V = Error Checking (Theoretical Time)
+        // W = Undertime Checker
+        // X = Undertime Remarks (manual)
+        // Y = Overtime Checker
+        // Z = Mins
+        // AA = OT Remarks (manual)
+        // ---------------------------------------------------------
+        $r = $rowNum;
+
+        $sheet->setCellValue(
+            "T{$r}",
+            '=IF(S' . $r . '="Absent","ABSENT",IF(S' . $r . '="Callback","-",IF(S' . $r . '="OFF","-",IF(AND(S' . $r . '="--",C' . $r . '>D' . $r . '),"LATE","-"))))'
+        );
+
+        $sheet->setCellValue(
+            "U{$r}",
+            '=IF(R' . $r . '>F' . $r . ',"ERROR","OK")'
+        );
+
+        $sheet->setCellValue(
+            "V{$r}",
+            '=IF(R' . $r . '>P' . $r . ',"ERROR","OK")'
+        );
+
+        $sheet->setCellValue(
+            "W{$r}",
+            '=IF(S' . $r . '="--",IF(X' . $r . '<>"","OK",IF(P' . $r . '<TIME(8,0,0),"Undertime","OK")),"OK")'
+        );
+
+        $sheet->setCellValue("X{$r}", null);
+
+        $sheet->setCellValue(
+            "Y{$r}",
+            '=IF(OR(P' . $r . '-R' . $r . '>=24/24,P' . $r . '-R' . $r . '<TIME(0,15,0),AA' . $r . '<>""),"OK","Verify")'
+        );
+
+        $sheet->setCellValue("Z{$r}", '=P' . $r . '-R' . $r);
+        $sheet->getStyle("Z{$r}")->getNumberFormat()->setFormatCode('[h]:mm');
+
+        $sheet->setCellValue("AA{$r}", null);
 
         $rowNum++;
     }
@@ -343,8 +395,13 @@ foreach ($users as $u) {
     //$sheet->setCellValue("P{$rowNum}", ($mtd['approved_ot'] ?? 0) / 86400);
     //$sheet->getStyle("P{$rowNum}")->getNumberFormat()->setFormatCode('[h]:mm');
 
+    // Checking columns are intentionally blank on the MTD TOTAL row.
+    foreach (['T', 'U', 'V', 'W', 'X', 'Y', 'Z', 'AA'] as $checkCol) {
+        $sheet->setCellValue("{$checkCol}{$rowNum}", null);
+    }
 
-    $sheet->getStyle("A{$rowNum}:S{$rowNum}")->applyFromArray([
+
+    $sheet->getStyle("A{$rowNum}:AA{$rowNum}")->applyFromArray([
         'font' => ['bold' => true, 'color' => ['rgb' => 'FFFFFF']],
         'fill' => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => '70AD47']]
     ]);
@@ -354,7 +411,7 @@ foreach ($users as $u) {
 }
 
 // Auto-size columns
-foreach (range('A', 'S') as $col) {
+foreach (range('A', 'AA') as $col) {
     $sheet->getColumnDimension($col)->setAutoSize(true);
 }
 

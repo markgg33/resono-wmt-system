@@ -86,7 +86,15 @@ $headers = [
     "Theoretical Paid Hours",
     "Approved OT",
     "Actual Paid Hours",
-    "Remarks"
+    "Remarks",
+    "Demerits",
+    "Error Checking (Total Time)",
+    "Error Checking (Theoretical  Time)",
+    "Undertime Checker",
+    "Undertime Remarks",
+    "Overtime Checker",
+    "Mins",
+    "OT Remarks"
 ];
 
 $sheet->fromArray($headers, null, "A1");
@@ -101,7 +109,7 @@ $headerStyle = [
     'alignment' => ['horizontal' => Alignment::HORIZONTAL_LEFT]
 ];
 
-$sheet->getStyle("A1:R1")->applyFromArray($headerStyle);
+$sheet->getStyle("A1:Z1")->applyFromArray($headerStyle);
 
 $rowNum = 2;
 foreach ($summaryData['summary'] as $entry) {
@@ -226,6 +234,60 @@ foreach ($summaryData['summary'] as $entry) {
     // Leave Remarks
     $sheet->setCellValue("R{$rowNum}", $entry['remarks'] ?? '--');
 
+    // ---------------------------------------------------------
+    // Timekeeping validation / checking columns
+    // These intentionally do NOT include HOOP-related fields.
+    // ---------------------------------------------------------
+
+    // S = Demerits
+    // B = Login, C = Call Time, R = Remarks
+    $sheet->setCellValue(
+        "S{$rowNum}",
+        '=IF(R' . $rowNum . '="Absent","ABSENT",IF(R' . $rowNum . '="Callback","-",IF(R' . $rowNum . '="OFF","-",IF(AND(R' . $rowNum . '="--",B' . $rowNum . '>C' . $rowNum . '),"LATE","-"))))'
+    );
+
+    // T = Error Checking (Total Time)
+    // E = Total Time, Q = Actual Paid Hours
+    $sheet->setCellValue(
+        "T{$rowNum}",
+        '=IF(Q' . $rowNum . '>E' . $rowNum . ',"ERROR","OK")'
+    );
+
+    // U = Error Checking (Theoretical Time)
+    // O = Theoretical Paid Hours, Q = Actual Paid Hours
+    $sheet->setCellValue(
+        "U{$rowNum}",
+        '=IF(Q' . $rowNum . '>O' . $rowNum . ',"ERROR","OK")'
+    );
+
+    // V = Undertime Checker
+    // W is intentionally left blank for manual Undertime Remarks.
+    $sheet->setCellValue(
+        "V{$rowNum}",
+        '=IF(R' . $rowNum . '="--",IF(W' . $rowNum . '<>"","OK",IF(O' . $rowNum . '<TIME(8,0,0),"Undertime","OK")),"OK")'
+    );
+
+    // W = Undertime Remarks (manual input)
+    $sheet->setCellValue("W{$rowNum}", null);
+
+    // X = Overtime Checker
+    // O = Theoretical Paid Hours, Q = Actual Paid Hours,
+    // Z = manual OT Remarks.
+    $sheet->setCellValue(
+        "X{$rowNum}",
+        '=IF(OR(O' . $rowNum . '-Q' . $rowNum . '>=24/24,O' . $rowNum . '-Q' . $rowNum . '<TIME(0,15,0),Z' . $rowNum . '<>""),"OK","Verify")'
+    );
+
+    // Y = Mins (Excel duration difference)
+    $sheet->setCellValue(
+        "Y{$rowNum}",
+        '=O' . $rowNum . '-Q' . $rowNum
+    );
+    $sheet->getStyle("Y{$rowNum}")->getNumberFormat()->setFormatCode('[h]:mm');
+
+    // Z = OT Remarks (manual input)
+    $sheet->setCellValue("Z{$rowNum}", null);
+
 
     $rowNum++;
 }
@@ -295,7 +357,7 @@ $sheet->getStyle("A{$mtdRow}:Q{$mtdRow}")->applyFromArray($mtdStyle);
 
 
 // Auto-size columns END FOR O TO Q
-foreach (range('A', 'R') as $col) {
+foreach (range('A', 'Z') as $col) {
     $sheet->getColumnDimension($col)->setAutoSize(true);
 }
 
@@ -776,7 +838,7 @@ WHERE lr.user_id = ?
         } else {
             $remarks = pickRemarks($leaveRemark, $scheduleByDate, $d);
         }
-        
+
         if ($remarks === '--') {
             continue;
         }

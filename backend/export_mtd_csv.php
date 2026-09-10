@@ -304,7 +304,7 @@ foreach ($logs as $log) {
     // HOOP
     $sheet->setCellValue(
         "L{$rowNum}",
-        ((int)($log['hoop_eligible'] ?? 0) === 1) ? "YES" : "NO"
+        ((int)($log['hoop_eligible'] ?? 0) === 1) ? "YES" : " "
     );
 
     // Highlight HOOP-eligible tasks

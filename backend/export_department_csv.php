@@ -403,9 +403,9 @@ foreach ($users as $user) {
         $sheet->setCellValue("K{$rowNum}", $billingCategory);
         $sheet->setCellValue(
             "L{$rowNum}",
-            ((int)($log['hoop_eligible'] ?? 0) === 1) ? "YES" : "NO"
+            ((int)($log['hoop_eligible'] ?? 0) === 1) ? "YES" : " "
         );
-        
+
         if ((int)($log['hoop_eligible'] ?? 0) === 1) {
 
             $sheet->getStyle("A{$rowNum}:L{$rowNum}")
