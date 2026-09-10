@@ -426,7 +426,7 @@ function fetchDtrRequests(page = 1, search = "", status = "") {
     `../backend/dtr-requests/get_combined_requests.php?${params.toString()}`,
     {
       credentials: "include",
-    }
+    },
   )
     .then((res) => {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -439,7 +439,7 @@ function fetchDtrRequests(page = 1, search = "", status = "") {
         renderRequests(
           data.requests,
           data.current_user_id,
-          data.current_user_role
+          data.current_user_role,
         );
         renderPagination(data.pagination, search, status);
       } else {
@@ -569,8 +569,8 @@ function renderRequests(requests, currentUserId, currentRole) {
       r.status === "Pending"
         ? '<span class="badge bg-warning text-dark">Pending</span>'
         : r.status === "Approved"
-        ? '<span class="badge bg-success">Approved</span>'
-        : '<span class="badge bg-danger">Rejected</span>';
+          ? '<span class="badge bg-success">Approved</span>'
+          : '<span class="badge bg-danger">Rejected</span>';
 
     // ✅ Only show "Edit" if current user owns the request and it's pending
     const actions = `
@@ -622,7 +622,7 @@ function renderPagination(pagination, search, status) {
   const maxButtons = 10; // ✅ Limit pagination buttons
   let startPage = Math.max(
     1,
-    pagination.currentPage - Math.floor(maxButtons / 2)
+    pagination.currentPage - Math.floor(maxButtons / 2),
   );
   let endPage = startPage + maxButtons - 1;
 
@@ -638,7 +638,7 @@ function renderPagination(pagination, search, status) {
       "btn",
       "btn-sm",
       "mx-1",
-      i === pagination.currentPage ? "btn-success" : "btn-outline-success"
+      i === pagination.currentPage ? "btn-success" : "btn-outline-success",
     );
     btn.addEventListener("click", () => {
       currentPage = i;
@@ -755,13 +755,11 @@ function openAmendmentModal(requestId) {
   approveBtn.style.display = "none";
   rejectBtn.style.display = "none";
 
-  document.getElementById(
-    "viewRequestId"
-  ).innerHTML = `<span class="text-muted">Loading...</span>`;
+  document.getElementById("viewRequestId").innerHTML =
+    `<span class="text-muted">Loading...</span>`;
   document.getElementById("viewStatus").innerHTML = "";
-  document.getElementById(
-    "amendmentModalBody"
-  ).innerHTML = `<p class="text-muted">Loading request details...</p>`;
+  document.getElementById("amendmentModalBody").innerHTML =
+    `<p class="text-muted">Loading request details...</p>`;
 
   fetch(`../backend/dtr-requests/get_combined_requests.php?id=${requestId}`)
     .then((res) => res.json())
@@ -787,19 +785,18 @@ function openAmendmentModal(requestId) {
         reqRequester_id: req.requester_id,
         currentUserId: userId,
         userRole: userRole,
-        status: req.status
+        status: req.status,
       });
 
       // Set request info in modal
-      document.getElementById(
-        "viewRequestId"
-      ).innerHTML = `<span class="badge bg-success">${req.request_uid}</span>`;
+      document.getElementById("viewRequestId").innerHTML =
+        `<span class="badge bg-success">${req.request_uid}</span>`;
       const statusBadge =
         req.status === "Pending"
           ? '<span class="badge bg-warning text-dark">Pending</span>'
           : req.status === "Approved"
-          ? '<span class="badge bg-success">Approved</span>'
-          : '<span class="badge bg-danger">Rejected</span>';
+            ? '<span class="badge bg-success">Approved</span>'
+            : '<span class="badge bg-danger">Rejected</span>';
       document.getElementById("viewStatus").innerHTML = statusBadge;
 
       document.getElementById("amendmentModalBody").innerHTML = `
@@ -822,7 +819,10 @@ function openAmendmentModal(requestId) {
           // ✅ CRITICAL: Supervisors cannot approve/reject their own requests
           if (requesterId !== userId) {
             // Allow if department matches OR department is missing in request
-            if (!req.department_id || parseInt(req.department_id) === userDept) {
+            if (
+              !req.department_id ||
+              parseInt(req.department_id) === userDept
+            ) {
               canProcess = true;
             }
           }
@@ -965,7 +965,7 @@ $(document).on("click", ".admin-edit-btn", function () {
 
       $("#adminEditOldDate").val(req.old_date || "--");
       $("#adminEditOldStartTime").val(
-        formatTo24Hour(req.old_start_time) || "--"
+        formatTo24Hour(req.old_start_time) || "--",
       );
       $("#adminEditOldEndTime").val(formatTo24Hour(req.old_end_time) || "--");
 
@@ -1008,9 +1008,9 @@ $(document).on("click", ".admin-edit-btn", function () {
       // ✅ Show modal
       // ============================
       new bootstrap.Modal(
-        document.getElementById("adminEditAmendmentModal")
+        document.getElementById("adminEditAmendmentModal"),
       ).show();
-    }
+    },
   );
 });
 
@@ -1043,7 +1043,7 @@ $("#adminEditAmendmentForm").on("submit", function (e) {
         alert(res.message || "Failed to update request.");
       }
     },
-    "json"
+    "json",
   ).fail(() => {
     alert("Error: Unable to connect to the server.");
   });
@@ -1056,8 +1056,8 @@ function loadAdminRecipients(selectId, selectedId = null) {
     if (data.status === "success" && Array.isArray(data.recipients)) {
       data.recipients.forEach((r) =>
         select.append(
-          `<option value="${r.id}">${r.username} (${r.role})</option>`
-        )
+          `<option value="${r.id}">${r.username} (${r.role})</option>`,
+        ),
       );
       if (selectedId) select.val(selectedId);
     } else {
@@ -1067,8 +1067,9 @@ function loadAdminRecipients(selectId, selectedId = null) {
 }
 
 // ================================
-// Approve / Reject Handler
+// Approve / Reject Handler (Working version 08/14/2026)
 // ================================
+/*
 function handleDecision(id, decision) {
   if (!confirm(`Are you sure to ${decision.toLowerCase()} this request?`))
     return;
@@ -1104,6 +1105,324 @@ function handleDecision(id, decision) {
     .catch((err) => {
       hideLoading();
       console.error(err);
+      alert("Something went wrong!");
+    });
+}*/
+
+// ================================
+// Approve / Reject Handler
+// ================================
+function handleDecision(id, decision) {
+  // ------------------------------------------------
+  // EXISTING CONFIRMATION
+  // ------------------------------------------------
+  if (!confirm(`Are you sure to ${decision.toLowerCase()} this request?`))
+    return;
+
+  showLoading();
+
+  // ------------------------------------------------
+  // REJECT
+  // ------------------------------------------------
+  if (decision === "Rejected") {
+    fetch("../backend/dtr-requests/process_amendment.php", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded",
+      },
+      body: new URLSearchParams({
+        request_id: id,
+        decision: decision,
+      }),
+    })
+      .then((res) => res.json())
+      .then((data) => {
+        hideLoading();
+
+        if (data.status === "success") {
+          alert(`Request ${decision.toLowerCase()} successfully.`);
+
+          const modalEl = document.getElementById("amendmentModal");
+
+          const modal = bootstrap.Modal.getInstance(modalEl);
+
+          if (modal) modal.hide();
+
+          // Keep current filter
+          const currentStatus = document.getElementById(
+            "amendmentFilterStatus",
+          ).value;
+
+          const search = document.getElementById("searchRequestor").value;
+
+          fetchDtrRequests(currentPage, search, currentStatus);
+        } else {
+          alert("Error: " + data.message);
+        }
+      })
+      .catch((err) => {
+        hideLoading();
+
+        console.error(err);
+
+        alert("Something went wrong!");
+      });
+
+    return;
+  }
+
+  // ==================================================
+  // APPROVAL
+  // ==================================================
+
+  // --------------------------------------------------
+  // STEP 1
+  // Ask backend to perform a DRY RUN
+  // --------------------------------------------------
+
+  fetch("../backend/dtr-requests/process_amendment.php", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/x-www-form-urlencoded",
+    },
+    body: new URLSearchParams({
+      request_id: id,
+      decision: "Approved",
+      confirmed: "0",
+    }),
+  })
+    .then((res) => res.json())
+    .then((data) => {
+      hideLoading();
+
+      // ------------------------------------------------
+      // Backend validation failed
+      // ------------------------------------------------
+
+      if (data.status !== "confirmation_required") {
+        alert(
+          "Error: " + (data.message || "Unable to validate this amendment."),
+        );
+
+        return null;
+      }
+
+      // ------------------------------------------------
+      // Build confirmation message
+      // ------------------------------------------------
+
+      let confirmationMessage =
+        "The system has checked this amendment against the user's tagging sequence.\n\n";
+
+      confirmationMessage +=
+        "IMPORTANT:\n" +
+        "Only this requested amendment will be approved. " +
+        "Other tasks will not be automatically modified.\n\n";
+
+      // ==================================================
+      // REQUESTED CHANGE
+      // ==================================================
+
+      const requested = data.requested_change;
+
+      if (requested) {
+        confirmationMessage += "REQUESTED CHANGE:\n";
+
+        confirmationMessage += `${requested.description || "Task"}\n`;
+
+        if (requested.field === "start_time") {
+          confirmationMessage +=
+            `Start Time: ` +
+            `${requested.old_value || "--"} → ` +
+            `${requested.new_value || "--"}\n`;
+        } else if (requested.field === "end_time") {
+          confirmationMessage +=
+            `End Time: ` +
+            `${requested.old_value || "--"} → ` +
+            `${requested.new_value || "--"}\n`;
+        } else if (requested.field === "date") {
+          confirmationMessage +=
+            `Date: ` +
+            `${requested.old_value || "--"} → ` +
+            `${requested.new_value || "--"}\n`;
+
+          if (requested.old_start || requested.new_start) {
+            confirmationMessage +=
+              `Start Time: ` +
+              `${requested.old_start || "--"} → ` +
+              `${requested.new_start || "--"}\n`;
+          }
+
+          if (requested.old_end || requested.new_end) {
+            confirmationMessage +=
+              `End Time: ` +
+              `${requested.old_end || "--"} → ` +
+              `${requested.new_end || "--"}\n`;
+          }
+        }
+
+        confirmationMessage += "\n";
+      }
+
+      // ==================================================
+      // RELATED CHANGE
+      // ==================================================
+      //
+      // This should only be the immediate previous task
+      // boundary caused by a start_time amendment.
+      // ==================================================
+
+      const related = data.related_change;
+
+      if (related) {
+        confirmationMessage += "RELATED BOUNDARY CHANGE:\n";
+
+        confirmationMessage += `${related.description || "Previous task"}\n`;
+
+        confirmationMessage +=
+          `End Time: ` +
+          `${related.old_value || "--"} → ` +
+          `${related.new_value || "--"}\n`;
+
+        confirmationMessage +=
+          `Reason: ` +
+          `${related.reason || "Immediate previous task boundary"}\n\n`;
+      }
+
+      // ==================================================
+      // NO RELATED CHANGE
+      // ==================================================
+
+      if (!related) {
+        confirmationMessage +=
+          "No other task will be modified by this approval.\n\n";
+      } else {
+        confirmationMessage +=
+          "No other tasks will be modified by this approval.\n\n";
+      }
+
+      // ==================================================
+      // WARNINGS
+      // ==================================================
+
+      if (data.warnings && data.warnings.length > 0) {
+        confirmationMessage += "WARNING:\n";
+
+        data.warnings.forEach((warning) => {
+          confirmationMessage += `- ${warning}\n`;
+        });
+
+        confirmationMessage += "\n";
+      }
+
+      // ==================================================
+      // FINAL CONFIRMATION
+      // ==================================================
+
+      confirmationMessage += "Do you want to continue with the approval?";
+
+      // --------------------------------------------------
+      // STEP 2
+      // SECOND CONFIRMATION
+      // --------------------------------------------------
+
+      if (!confirm(confirmationMessage)) {
+        alert("Approval cancelled. No changes were made.");
+
+        return null;
+      }
+
+      // --------------------------------------------------
+      // STEP 3
+      // ACTUAL APPROVAL
+      // --------------------------------------------------
+
+      showLoading();
+
+      return fetch("../backend/dtr-requests/process_amendment.php", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+        },
+        body: new URLSearchParams({
+          request_id: id,
+          decision: "Approved",
+          confirmed: "1",
+        }),
+      });
+    })
+    .then((res) => {
+      // ------------------------------------------------
+      // If user cancelled the confirmation
+      // ------------------------------------------------
+
+      if (!res) {
+        return null;
+      }
+
+      return res.json();
+    })
+    .then((data) => {
+      if (!data) {
+        return;
+      }
+
+      hideLoading();
+
+      // ------------------------------------------------
+      // SUCCESS
+      // ------------------------------------------------
+
+      if (data.status === "success") {
+        let message = "Request approved successfully.";
+
+        // ------------------------------------------------
+        // Show direct related adjustment, if any
+        // ------------------------------------------------
+
+        if (
+          typeof data.related_count !== "undefined" &&
+          Number(data.related_count) > 0
+        ) {
+          message +=
+            "\n\nThe immediate previous task boundary " +
+            "was also aligned with the approved start time.";
+        }
+
+        // ------------------------------------------------
+        // RETAIN EXISTING ALERT
+        // ------------------------------------------------
+
+        alert(message);
+
+        const modalEl = document.getElementById("amendmentModal");
+
+        const modal = bootstrap.Modal.getInstance(modalEl);
+
+        if (modal) {
+          modal.hide();
+        }
+
+        // ------------------------------------------------
+        // RETAIN CURRENT FILTER
+        // ------------------------------------------------
+
+        const currentStatus = document.getElementById(
+          "amendmentFilterStatus",
+        ).value;
+
+        const search = document.getElementById("searchRequestor").value;
+
+        fetchDtrRequests(currentPage, search, currentStatus);
+      } else {
+        alert("Error: " + (data.message || "Approval failed."));
+      }
+    })
+    .catch((err) => {
+      hideLoading();
+
+      console.error(err);
+
       alert("Something went wrong!");
     });
 }

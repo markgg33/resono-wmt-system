@@ -1,1071 +1,2293 @@
 <?php
-//WORKING VERSION
-/*
+
 session_start();
+
 require '../connection_db.php';
+
 header('Content-Type: application/json');
 
-$userId = $_SESSION['user_id'] ?? null;
+$userId   = $_SESSION['user_id'] ?? null;
 $userRole = $_SESSION['role'] ?? null;
 
-if (!$userId || !in_array($userRole, ['admin', 'executive', 'hr', 'supervisor'])) {
-    echo json_encode(["status" => "error", "message" => "Unauthorized"]);
-    exit;
-}
 
-//$data = json_decode(file_get_contents("php://input"), true);
-$requestId = $_POST['request_id'] ?? null;
-$decision  = $_POST['decision'] ?? null; // "Approved" or "Rejected"
-
-if (!$requestId || !in_array($decision, ['Approved', 'Rejected'])) {
-    echo json_encode(["status" => "error", "message" => "Invalid input"]);
-    exit;
-}
-
-// Get amendment details
-$stmt = $conn->prepare("SELECT * FROM dtr_amendments WHERE id = ?");
-$stmt->bind_param("i", $requestId);
-$stmt->execute();
-$amendment = $stmt->get_result()->fetch_assoc();
-$stmt->close();
-
-if (!$amendment) {
-    echo json_encode(["status" => "error", "message" => "Request not found"]);
-    exit;
-}
-
-if ($decision === "Approved") {
-    $logId    = $amendment['log_id'];
-    $field    = $amendment['field'];
-    $newValue = $amendment['new_value'];
-
-    if ($field === "date") {
-        // new_value format: YYYY-MM-DD|start|end
-        list($newDate, $newStart, $newEnd) = explode("|", $newValue . "||");
-
-        // Update individually if provided
-        $sqlParts = [];
-        $params   = [];
-        $types    = "";
-
-        if (!empty($newDate)) {
-            $sqlParts[] = "date = ?";
-            $params[] = $newDate;
-            $types .= "s";
-        }
-        if (!empty($newStart)) {
-            $sqlParts[] = "start_time = ?";
-            $params[] = $newStart;
-            $types .= "s";
-        }
-        if (!empty($newEnd)) {
-            $sqlParts[] = "end_time = ?";
-            $params[] = $newEnd;
-            $types .= "s";
-        }
-
-        if (!empty($sqlParts)) {
-            $sql = "UPDATE task_logs SET " . implode(", ", $sqlParts) . " WHERE id = ?";
-            $params[] = $logId;
-            $types .= "i";
-
-            $upd = $conn->prepare($sql);
-            $upd->bind_param($types, ...$params);
-            $upd->execute();
-            $upd->close();
-
-            // Recalculate duration if both start & end available
-            if (!empty($newStart) && !empty($newEnd)) {
-                $dur = $conn->prepare("UPDATE task_logs SET total_duration = TIMEDIFF(end_time, start_time) WHERE id = ?");
-                $dur->bind_param("i", $logId);
-                $dur->execute();
-                $dur->close();
-            }
-        }
-    } elseif ($field === "start_time" || $field === "end_time") {
-        // Simple time updates
-        $update = $conn->prepare("UPDATE task_logs SET {$field} = ? WHERE id = ?");
-        $update->bind_param("si", $newValue, $logId);
-        $update->execute();
-        $update->close();
-
-        // Recalculate duration if both times exist
-        $dur = $conn->prepare("UPDATE task_logs 
-                               SET total_duration = TIMEDIFF(end_time, start_time) 
-                               WHERE id = ?");
-        $dur->bind_param("i", $logId);
-        $dur->execute();
-        $dur->close();
-
-        // 🔹 If end_time was updated, shift next task's start_time
-        if ($field === 'end_time') {
-            $getTaskA = $conn->prepare("SELECT user_id, end_time FROM task_logs WHERE id = ?");
-            $getTaskA->bind_param("i", $logId);
-            $getTaskA->execute();
-            $taskA = $getTaskA->get_result()->fetch_assoc();
-            $getTaskA->close();
-
-            if ($taskA) {
-                $userIdTask = $taskA['user_id'];
-                $newEndTime = $taskA['end_time'];
-
-                $getTaskB = $conn->prepare("SELECT id FROM task_logs WHERE user_id = ? AND id > ? ORDER BY id ASC LIMIT 1");
-                $getTaskB->bind_param("ii", $userIdTask, $logId);
-                $getTaskB->execute();
-                $taskB = $getTaskB->get_result()->fetch_assoc();
-                $getTaskB->close();
-
-                if ($taskB) {
-                    $taskBId = $taskB['id'];
-
-                    $updB = $conn->prepare("UPDATE task_logs SET start_time = ? WHERE id = ?");
-                    $updB->bind_param("si", $newEndTime, $taskBId);
-                    $updB->execute();
-                    $updB->close();
-
-                    $durB = $conn->prepare("UPDATE task_logs 
-                                            SET total_duration = TIMEDIFF(end_time, start_time) 
-                                            WHERE id = ?");
-                    $durB->bind_param("i", $taskBId);
-                    $durB->execute();
-                    $durB->close();
-                }
-            }
-        }
-    }
-}
-
-// ✅ Update amendment status
-$stmt = $conn->prepare("UPDATE dtr_amendments 
-                        SET status = ?, processed_by = ?, processed_at = NOW() 
-                        WHERE id = ?");
-$stmt->bind_param("sii", $decision, $userId, $requestId);
-$stmt->execute();
-$stmt->close();
-
-echo json_encode(["status" => "success", "message" => "Request $decision"]);*/
-
-//NEW VERSION (SAFE VERSION)
 /*
-session_start();
-require '../connection_db.php';
-header('Content-Type: application/json');
-
-$userId = $_SESSION['user_id'] ?? null;
-$userRole = $_SESSION['role'] ?? null;
-
-if (!$userId || !in_array($userRole, ['admin', 'executive', 'hr', 'supervisor'])) {
-    echo json_encode(["status" => "error", "message" => "Unauthorized"]);
-    exit;
-}
-
-$requestId = $_POST['request_id'] ?? null;
-$decision  = $_POST['decision'] ?? null; // "Approved" or "Rejected"
-
-if (!$requestId || !in_array($decision, ['Approved', 'Rejected'])) {
-    echo json_encode(["status" => "error", "message" => "Invalid input"]);
-    exit;
-}
-
-// Get amendment details
-$stmt = $conn->prepare("SELECT * FROM dtr_amendments WHERE id = ?");
-$stmt->bind_param("i", $requestId);
-$stmt->execute();
-$amendment = $stmt->get_result()->fetch_assoc();
-$stmt->close();
-
-if (!$amendment) {
-    echo json_encode(["status" => "error", "message" => "Request not found"]);
-    exit;
-}
-
-// ✅ Update status first
-$updateStatus = $conn->prepare("UPDATE dtr_amendments SET status = ?, processed_by = ?, processed_at = NOW() WHERE id = ?");
-$updateStatus->bind_param("sii", $decision, $userId, $requestId);
-$updateStatus->execute();
-$updateStatus->close();
-
-if ($decision === "Approved") {
-    $logId    = $amendment['log_id'];
-    $field    = $amendment['field'];
-    $newValue = $amendment['new_value'];
-
-    if ($field === "date") {
-        // new_value format: YYYY-MM-DD|start|end
-        list($newDate, $newStart, $newEnd) = explode("|", $newValue . "||");
-
-        $sqlParts = [];
-        $params   = [];
-        $types    = "";
-
-        if (!empty($newDate)) {
-            $sqlParts[] = "date = ?";
-            $params[] = $newDate;
-            $types .= "s";
-        }
-        if (!empty($newStart)) {
-            $sqlParts[] = "start_time = ?";
-            $params[] = $newStart;
-            $types .= "s";
-        }
-        if (!empty($newEnd)) {
-            $sqlParts[] = "end_time = ?";
-            $params[] = $newEnd;
-            $types .= "s";
-        }
-
-        if (!empty($sqlParts)) {
-            $sql = "UPDATE task_logs SET " . implode(", ", $sqlParts) . " WHERE id = ?";
-            $params[] = $logId;
-            $types .= "i";
-
-            $upd = $conn->prepare($sql);
-            $upd->bind_param($types, ...$params);
-            $upd->execute();
-            $upd->close();
-
-            if (!empty($newStart) && !empty($newEnd)) {
-                $dur = $conn->prepare("UPDATE task_logs SET total_duration = TIMEDIFF(end_time, start_time) WHERE id = ?");
-                $dur->bind_param("i", $logId);
-                $dur->execute();
-                $dur->close();
-            }
-        }
-    } elseif ($field === "start_time" || $field === "end_time") {
-        $sql = "UPDATE task_logs SET {$field} = ?, total_duration = TIMEDIFF(end_time, start_time) WHERE id = ?";
-        $upd = $conn->prepare($sql);
-        $upd->bind_param("si", $newValue, $logId);
-        $upd->execute();
-        $upd->close();
-    }
-}
-
-echo json_encode(["status" => "success", "message" => "Request processed successfully."]);*/
-
-// process_amendment.php WORKING VERSION
-/*
-session_start();
-require '../connection_db.php';
-header('Content-Type: application/json');
-
-$userId = $_SESSION['user_id'] ?? null;
-$userRole = $_SESSION['role'] ?? null;
-
-if (!$userId || !in_array($userRole, ['admin', 'executive', 'hr', 'supervisor'])) {
-    echo json_encode(["status" => "error", "message" => "Unauthorized"]);
-    exit;
-}
-
-$requestId = $_POST['request_id'] ?? null;
-$decision  = $_POST['decision'] ?? null;
-
-if (!$requestId || !in_array($decision, ['Approved', 'Rejected'])) {
-    echo json_encode(["status" => "error", "message" => "Invalid input"]);
-    exit;
-}
-
-// Fetch amendment details
-$stmt = $conn->prepare("SELECT * FROM dtr_amendments WHERE id = ?");
-$stmt->bind_param("i", $requestId);
-$stmt->execute();
-$amendment = $stmt->get_result()->fetch_assoc();
-$stmt->close();
-
-if (!$amendment) {
-    echo json_encode(["status" => "error", "message" => "Request not found"]);
-    exit;
-}
-
-// ✅ Update amendment request status
-$updateStatus = $conn->prepare("UPDATE dtr_amendments SET status = ?, processed_by = ?, processed_at = NOW() WHERE id = ?");
-$updateStatus->bind_param("sii", $decision, $userId, $requestId);
-$updateStatus->execute();
-$updateStatus->close();
-
-if ($decision !== "Approved") {
-    echo json_encode(["status" => "success", "message" => "Request rejected."]);
-    exit;
-}
-
-// ✅ PROCESS APPROVED AMENDMENTS
-$logId    = $amendment['log_id'];
-$field    = $amendment['field'];
-$newValue = trim($amendment['new_value']);
-$oldValue = trim($amendment['old_value']);
-
-if ($field === "date") {
-    // Format: YYYY-MM-DD|HH:MM(optional)
-    list($newDate, $newStart, $newEnd) = explode("|", $newValue . "||");
-
-    $sqlParts = [];
-    $params   = [];
-    $types    = "";
-
-    if (!empty($newDate)) {
-        $sqlParts[] = "date = ?";
-        $params[] = $newDate;
-        $types .= "s";
-    }
-    if (!empty($newStart)) {
-        $sqlParts[] = "start_time = ?";
-        $params[] = $newStart;
-        $types .= "s";
-    }
-    if (!empty($newEnd)) {
-        $sqlParts[] = "end_time = ?";
-        $params[] = $newEnd;
-        $types .= "s";
-    }
-
-    if (!empty($sqlParts)) {
-        $sql = "UPDATE task_logs SET " . implode(", ", $sqlParts) . " WHERE id = ?";
-        $params[] = $logId;
-        $types .= "i";
-
-        $upd = $conn->prepare($sql);
-        $upd->bind_param($types, ...$params);
-        $upd->execute();
-        $upd->close();
-
-        // update duration if both times exist
-        if (!empty($newStart) && !empty($newEnd)) {
-            $dur = $conn->prepare("UPDATE task_logs SET total_duration = TIMEDIFF(end_time, start_time) WHERE id = ?");
-            $dur->bind_param("i", $logId);
-            $dur->execute();
-            $dur->close();
-        }
-    }
-} elseif ($field === "start_time") {
-    // Handle start_time-only or with date
-    $parts = explode(" ", $newValue);
-    $newDate = null;
-    $newStart = null;
-
-    if (count($parts) == 2) {
-        [$newDate, $newStart] = $parts;
-    } else {
-        $newStart = $parts[0]; // Only time provided
-    }
-
-    // ✅ Update current log's start_time (+ date if given)
-    $sqlParts = ["start_time = ?"];
-    $params = [$newStart];
-    $types = "s";
-
-    if (!empty($newDate)) {
-        $sqlParts[] = "date = ?";
-        $params[] = $newDate;
-        $types .= "s";
-    }
-
-    $sql = "UPDATE task_logs SET " . implode(", ", $sqlParts) . ", total_duration = TIMEDIFF(end_time, start_time) WHERE id = ?";
-    $params[] = $logId;
-    $types .= "i";
-
-    $upd = $conn->prepare($sql);
-    $upd->bind_param($types, ...$params);
-    $upd->execute();
-    $upd->close();
-
-    // ✅ Also adjust the previous task's end_time to match this new start_time
-    $prev = $conn->prepare("
-        SELECT id FROM task_logs 
-        WHERE user_id = (SELECT user_id FROM task_logs WHERE id = ?) 
-        AND date = (SELECT date FROM task_logs WHERE id = ?)
-        AND id < ? 
-        ORDER BY id DESC LIMIT 1
-    ");
-    $prev->bind_param("iii", $logId, $logId, $logId);
-    $prev->execute();
-    $prevRes = $prev->get_result()->fetch_assoc();
-    $prev->close();
-
-    if ($prevRes) {
-        $prevId = $prevRes['id'];
-        $adj = $conn->prepare("UPDATE task_logs SET end_time = ?, total_duration = TIMEDIFF(end_time, start_time) WHERE id = ?");
-        $adj->bind_param("si", $newStart, $prevId);
-        $adj->execute();
-        $adj->close();
-    }
-} elseif ($field === "end_time") {
-    // ✅ Normal end_time update
-    $sql = "UPDATE task_logs SET end_time = ?, total_duration = TIMEDIFF(end_time, start_time) WHERE id = ?";
-    $upd = $conn->prepare($sql);
-    $upd->bind_param("si", $newValue, $logId);
-    $upd->execute();
-    $upd->close();
-}
-
-echo json_encode(["status" => "success", "message" => "Amendment processed successfully."]);
+|--------------------------------------------------------------------------
+| BASIC HELPERS
+|--------------------------------------------------------------------------
 */
 
-/*
-//WITH ARCHIVE AWARE LOGIC
-session_start();
-require '../connection_db.php';
-header('Content-Type: application/json');
-
-$userId = $_SESSION['user_id'] ?? null;
-$userRole = $_SESSION['role'] ?? null;
-
-if (!$userId || !in_array($userRole, ['admin', 'executive', 'hr', 'supervisor'])) {
-    echo json_encode(["status" => "error", "message" => "Unauthorized"]);
-    exit;
-}
-
-$requestId = $_POST['request_id'] ?? null;
-$decision  = $_POST['decision'] ?? null;
-
-if (!$requestId || !in_array($decision, ['Approved', 'Rejected'])) {
-    echo json_encode(["status" => "error", "message" => "Invalid input"]);
-    exit;
-}
-
-// Fetch amendment details
-$stmt = $conn->prepare("SELECT * FROM dtr_amendments WHERE id = ?");
-$stmt->bind_param("i", $requestId);
-$stmt->execute();
-$amendment = $stmt->get_result()->fetch_assoc();
-$stmt->close();
-
-if (!$amendment) {
-    echo json_encode(["status" => "error", "message" => "Request not found"]);
-    exit;
-}
-
-// ✅ CRITICAL: Supervisors cannot approve/reject their own requests
-if ($userRole === "supervisor" && (int)$amendment['user_id'] === (int)$userId) {
-    echo json_encode(["status" => "error", "message" => "You cannot approve or reject your own request."]);
-    exit;
-}
-
-// Update amendment request status
-$updateStatus = $conn->prepare("UPDATE dtr_amendments SET status = ?, processed_by = ?, processed_at = NOW() WHERE id = ?");
-$updateStatus->bind_param("sii", $decision, $userId, $requestId);
-$updateStatus->execute();
-$updateStatus->close();
-
-if ($decision !== "Approved") {
-    echo json_encode(["status" => "success", "message" => "Request rejected."]);
-    exit;
-}
-
-// PROCESS APPROVED AMENDMENTS
-$logId    = $amendment['log_id'];
-$field    = $amendment['field'];
-$newValue = trim($amendment['new_value']);
-
-// 🟢 Determine the correct table (task_logs or task_logs_archive)
-$tables_to_check = ['task_logs', 'task_logs_archive'];
-$target_table = null;
-
-foreach ($tables_to_check as $table) {
-    $check = $conn->prepare("SELECT id FROM {$table} WHERE id = ?");
-    $check->bind_param("i", $logId);
-    $check->execute();
-    $res = $check->get_result();
-    if ($res->num_rows > 0) {
-        $target_table = $table;
-        $check->close();
-        break;
-    }
-    $check->close();
-}
-
-if (!$target_table) {
-    echo json_encode(["status" => "error", "message" => "Original log not found in either table."]);
-    exit;
-}
-
-if ($field === "date") {
-    list($newDate, $newStart, $newEnd) = explode("|", $newValue . "||");
-
-    $sqlParts = [];
-    $params   = [];
-    $types    = "";
-
-    if (!empty($newDate)) {
-        $sqlParts[] = "date = ?";
-        $params[] = $newDate;
-        $types .= "s";
-    }
-    if (!empty($newStart)) {
-        $sqlParts[] = "start_time = ?";
-        $params[] = $newStart;
-        $types .= "s";
-    }
-    if (!empty($newEnd)) {
-        $sqlParts[] = "end_time = ?";
-        $params[] = $newEnd;
-        $types .= "s";
-    }
-
-    if (!empty($sqlParts)) {
-        $sql = "UPDATE {$target_table} SET " . implode(", ", $sqlParts) . " WHERE id = ?";
-        $params[] = $logId;
-        $types .= "i";
-
-        $upd = $conn->prepare($sql);
-        $upd->bind_param($types, ...$params);
-        $upd->execute();
-        $upd->close();
-
-        // Update duration if both times exist
-        if (!empty($newStart) && !empty($newEnd)) {
-            $dur = $conn->prepare("UPDATE {$target_table} SET total_duration = TIMEDIFF(end_time, start_time) WHERE id = ?");
-            $dur->bind_param("i", $logId);
-            $dur->execute();
-            $dur->close();
-        }
-    }
-} elseif ($field === "start_time") {
-    $parts = explode(" ", $newValue);
-    $newDate = null;
-    $newStart = null;
-
-    if (count($parts) == 2) {
-        [$newDate, $newStart] = $parts;
-    } else {
-        $newStart = $parts[0];
-    }
-
-    $sqlParts = ["start_time = ?"];
-    $params = [$newStart];
-    $types = "s";
-
-    if (!empty($newDate)) {
-        $sqlParts[] = "date = ?";
-        $params[] = $newDate;
-        $types .= "s";
-    }
-
-    $sql = "UPDATE {$target_table} SET " . implode(", ", $sqlParts) . ", total_duration = TIMEDIFF(end_time, start_time) WHERE id = ?";
-    $params[] = $logId;
-    $types .= "i";
-
-    $upd = $conn->prepare($sql);
-    $upd->bind_param($types, ...$params);
-    $upd->execute();
-    $upd->close();
-
-    // Adjust previous task's end_time in the same table as the target log
-    $prev = $conn->prepare("
-    SELECT id FROM {$target_table} 
-    WHERE user_id = (SELECT user_id FROM {$target_table} WHERE id = ?) 
-      AND date = (SELECT date FROM {$target_table} WHERE id = ?)
-      AND id < ? 
-    ORDER BY id DESC LIMIT 1
-");
-    $prev->bind_param("iii", $logId, $logId, $logId);
-    $prev->execute();
-    $prevRes = $prev->get_result()->fetch_assoc();
-    $prev->close();
-
-    if ($prevRes) {
-        $prevId = $prevRes['id'];
-        $adj = $conn->prepare("
-        UPDATE {$target_table} 
-        SET end_time = ?, total_duration = TIMEDIFF(end_time, start_time) 
-        WHERE id = ?
-    ");
-        $adj->bind_param("si", $newStart, $prevId);
-        $adj->execute();
-        $adj->close();
-    }
-} elseif ($field === "end_time") {
-    $sql = "UPDATE {$target_table} SET end_time = ?, total_duration = TIMEDIFF(end_time, start_time) WHERE id = ?";
-    $upd = $conn->prepare($sql);
-    $upd->bind_param("si", $newValue, $logId);
-    $upd->execute();
-    $upd->close();
-}
-
-echo json_encode(["status" => "success", "message" => "Amendment processed successfully."]);
-*/
-
-//WITH ARCHIVE AWARE + MIDNIGHT-CROSSING SAFE LOGIC
-session_start();
-require '../connection_db.php';
-header('Content-Type: application/json');
-
-$userId = $_SESSION['user_id'] ?? null;
-$userRole = $_SESSION['role'] ?? null;
-
-// After recompute_duration_overnight()
-function getDescription(mysqli $conn, int $descId): string
-{
-    static $descCache = [];
-    if (isset($descCache[$descId])) return $descCache[$descId];
-
-    $stmt = $conn->prepare("SELECT description FROM task_descriptions WHERE id = ? LIMIT 1");
-    $stmt->bind_param("i", $descId);
-    $stmt->execute();
-    $res = $stmt->get_result();
-    $desc = $res->fetch_assoc()['description'] ?? '';
-    $stmt->close();
-
-    $descCache[$descId] = $desc;
-    return $desc;
-}
-
-/**
- * Normalize time strings to "HH:MM:SS" (minute precision preserved).
- * Returns null if empty/invalid.
- */
 function normalizeTime(?string $t): ?string
 {
-    if ($t === null) return null;
-    $t = trim($t);
-    if ($t === '' || $t === '--') return null;
+    if ($t === null) {
+        return null;
+    }
 
-    // HH:MM -> HH:MM:00
-    if (preg_match('/^\d{2}:\d{2}$/', $t)) return $t . ':00';
-    // HH:MM:SS -> keep
-    if (preg_match('/^\d{2}:\d{2}:\d{2}$/', $t)) return $t;
+    $t = trim($t);
+
+    if ($t === '' || $t === '--') {
+        return null;
+    }
+
+    if (preg_match('/^\d{2}:\d{2}$/', $t)) {
+        return $t . ':00';
+    }
+
+    if (preg_match('/^\d{2}:\d{2}:\d{2}$/', $t)) {
+        return $t;
+    }
 
     return null;
 }
 
-if (!$userId || !in_array($userRole, ['admin', 'executive', 'hr', 'supervisor'])) {
-    echo json_encode(["status" => "error", "message" => "Unauthorized"]);
-    exit;
-}
 
-$requestId = $_POST['request_id'] ?? null;
-$decision  = $_POST['decision'] ?? null;
+function getDescription(mysqli $conn, int $descId): string
+{
+    static $descCache = [];
 
-if (!$requestId || !in_array($decision, ['Approved', 'Rejected'])) {
-    echo json_encode(["status" => "error", "message" => "Invalid input"]);
-    exit;
-}
-
-// Fetch amendment details
-$stmt = $conn->prepare("SELECT * FROM dtr_amendments WHERE id = ?");
-$stmt->bind_param("i", $requestId);
-$stmt->execute();
-$amendment = $stmt->get_result()->fetch_assoc();
-$stmt->close();
-
-if (!$amendment) {
-    echo json_encode(["status" => "error", "message" => "Request not found"]);
-    exit;
-}
-
-// ✅ CRITICAL: Supervisors cannot approve/reject their own requests
-if ($userRole === "supervisor" && (int)$amendment['user_id'] === (int)$userId) {
-    echo json_encode(["status" => "error", "message" => "You cannot approve or reject your own request."]);
-    exit;
-}
-
-// Update amendment request status
-$updateStatus = $conn->prepare("UPDATE dtr_amendments SET status = ?, processed_by = ?, processed_at = NOW() WHERE id = ?");
-$updateStatus->bind_param("sii", $decision, $userId, $requestId);
-$updateStatus->execute();
-$updateStatus->close();
-
-if ($decision !== "Approved") {
-    echo json_encode(["status" => "success", "message" => "Request rejected."]);
-    exit;
-}
-
-// PROCESS APPROVED AMENDMENTS
-$logId    = (int)($amendment['log_id'] ?? 0);
-$field    = $amendment['field'] ?? '';
-$newValue = trim((string)($amendment['new_value'] ?? ''));
-
-// 🟢 Determine the correct table (task_logs or task_logs_archive)
-$tables_to_check = ['task_logs', 'task_logs_archive'];
-$target_table = null;
-
-foreach ($tables_to_check as $table) {
-    $check = $conn->prepare("SELECT id FROM {$table} WHERE id = ? LIMIT 1");
-    $check->bind_param("i", $logId);
-    $check->execute();
-    $res = $check->get_result();
-    if ($res && $res->num_rows > 0) {
-        $target_table = $table;
-        $check->close();
-        break;
+    if (isset($descCache[$descId])) {
+        return $descCache[$descId];
     }
-    $check->close();
-}
 
-if (!$target_table) {
-    echo json_encode(["status" => "error", "message" => "Original log not found in either table."]);
-    exit;
-}
-
-/**
- * ✅ Overnight-safe duration recompute (no end_date needed)
- * - if end_time < start_time => treat end as next day
- */
-function recompute_duration_overnight(mysqli $conn, string $table, int $id): void
-{
-    $sql = "
-      UPDATE {$table}
-      SET total_duration = SEC_TO_TIME(
-        TIMESTAMPDIFF(
-          SECOND,
-          CONCAT(date, ' ', start_time),
-          CONCAT(
-            DATE_ADD(date, INTERVAL (end_time < start_time) DAY),
-            ' ',
-            end_time
-          )
-        )
-      )
-      WHERE id = ?
-    ";
-    $st = $conn->prepare($sql);
-    $st->bind_param("i", $id);
-    $st->execute();
-    $st->close();
-}
-
-/**
- * ✅ Keep shift fields consistent after an amendment:
- * - work_date: based on call_time + start_time vs "date" (calendar date)
- * - end_date: based on midnight-crossing between start_time and end_time (calendar logic)
- *
- * Notes:
- * - We treat `date` as the segment's start calendar day (matches `update_task_log.php` logic).
- * - If call_time exists and start_time < call_time => segment belongs to previous work_date (night shift).
- */
-function recompute_work_date_and_end_date(mysqli $conn, string $table, int $id): void
-{
     $stmt = $conn->prepare("
-        SELECT date, work_date, call_time, start_time, end_time, task_description_id
+        SELECT description
+        FROM task_descriptions
+        WHERE id = ?
+        LIMIT 1
+    ");
+
+    $stmt->bind_param("i", $descId);
+    $stmt->execute();
+
+    $res = $stmt->get_result();
+
+    $desc = $res->fetch_assoc()['description'] ?? '';
+
+    $stmt->close();
+
+    $descCache[$descId] = $desc;
+
+    return $desc;
+}
+
+
+function isEndShift(
+    mysqli $conn,
+    ?int $taskDescriptionId
+): bool {
+
+    if (!$taskDescriptionId) {
+        return false;
+    }
+
+    $description = strtolower(
+        getDescription(
+            $conn,
+            $taskDescriptionId
+        )
+    );
+
+    return strpos($description, 'end shift') !== false;
+}
+
+
+/*
+|--------------------------------------------------------------------------
+| MIDNIGHT-AWARE DATETIME
+|--------------------------------------------------------------------------
+|
+| Converts a task's date/time into a comparable DateTime.
+|
+*/
+
+function makeStartDateTime(
+    string $date,
+    ?string $time
+): ?DateTime {
+
+    if (!$time || !$date) {
+        return null;
+    }
+
+    try {
+        return new DateTime(
+            $date . ' ' . $time
+        );
+    } catch (Throwable $e) {
+        return null;
+    }
+}
+
+
+function makeEndDateTime(
+    string $date,
+    ?string $startTime,
+    ?string $endTime
+): ?DateTime {
+
+    if (
+        !$date ||
+        !$startTime ||
+        !$endTime
+    ) {
+        return null;
+    }
+
+    try {
+
+        $start = new DateTime(
+            $date . ' ' . $startTime
+        );
+
+        $end = new DateTime(
+            $date . ' ' . $endTime
+        );
+
+        /*
+        |--------------------------------------------------------------------------
+        | Midnight crossing
+        |--------------------------------------------------------------------------
+        */
+
+        if ($end < $start) {
+            $end->modify('+1 day');
+        }
+
+        return $end;
+
+    } catch (Throwable $e) {
+
+        return null;
+    }
+}
+
+
+/*
+|--------------------------------------------------------------------------
+| DURATION
+|--------------------------------------------------------------------------
+*/
+
+function recompute_duration_overnight(
+    mysqli $conn,
+    string $table,
+    int $id
+): void {
+
+    $sql = "
+        UPDATE {$table}
+        SET total_duration = SEC_TO_TIME(
+            TIMESTAMPDIFF(
+                SECOND,
+                CONCAT(date, ' ', start_time),
+                CONCAT(
+                    DATE_ADD(
+                        date,
+                        INTERVAL (end_time < start_time) DAY
+                    ),
+                    ' ',
+                    end_time
+                )
+            )
+        )
+        WHERE id = ?
+    ";
+
+    $stmt = $conn->prepare($sql);
+
+    $stmt->bind_param(
+        "i",
+        $id
+    );
+
+    if (!$stmt->execute()) {
+        throw new Exception(
+            "Unable to recompute duration: " .
+            $stmt->error
+        );
+    }
+
+    $stmt->close();
+}
+
+
+/*
+|--------------------------------------------------------------------------
+| WORK DATE / END DATE
+|--------------------------------------------------------------------------
+|
+| Preserve existing work_date.
+|
+*/
+
+function recompute_work_date_and_end_date(
+    mysqli $conn,
+    string $table,
+    int $id
+): void {
+
+    $stmt = $conn->prepare("
+        SELECT
+            date,
+            work_date,
+            call_time,
+            start_time,
+            end_time
         FROM {$table}
         WHERE id = ?
         LIMIT 1
     ");
-    $stmt->bind_param("i", $id);
+
+    $stmt->bind_param(
+        "i",
+        $id
+    );
+
     $stmt->execute();
-    $row = $stmt->get_result()->fetch_assoc();
+
+    $row =
+        $stmt
+            ->get_result()
+            ->fetch_assoc();
+
     $stmt->close();
 
-    if (!$row) return;
+    if (!$row) {
+        return;
+    }
 
-    $calendarDate = trim((string)($row['date'] ?? ''));
-    if ($calendarDate === '') return;
+    $calendarDate =
+        trim(
+            (string)($row['date'] ?? '')
+        );
 
-    $startTime = normalizeTime($row['start_time'] ?? null);
-    $endTime   = normalizeTime($row['end_time'] ?? null);
-    $callTime  = normalizeTime($row['call_time'] ?? null);
+    if ($calendarDate === '') {
+        return;
+    }
 
-    // 1) Recompute work_date (shift day)
+    $startTime =
+        normalizeTime(
+            $row['start_time'] ?? null
+        );
+
+    $endTime =
+        normalizeTime(
+            $row['end_time'] ?? null
+        );
+
+    $callTime =
+        normalizeTime(
+            $row['call_time'] ?? null
+        );
+
+
     /*
-    $workDate = $calendarDate;
-    if ($callTime && $startTime && $startTime < $callTime) {
-        $dt = new DateTime($calendarDate);
-        $dt->modify('-1 day');
-        $workDate = $dt->format('Y-m-d');
-    }*/
+    |--------------------------------------------------------------------------
+    | Preserve existing work_date
+    |--------------------------------------------------------------------------
+    */
 
-    // 2) Recompute end_date (calendar day end)
-    /*$endDate = null;
-    if ($endTime && $startTime) {
-        $endDate = $calendarDate;
-        if ($endTime < $startTime) {
-            $dt = new DateTime($calendarDate);
-            $dt->modify('+1 day');
-            $endDate = $dt->format('Y-m-d');
-        }
-    }*/
+    $workDate =
+        !empty($row['work_date'])
+            ? $row['work_date']
+            : $calendarDate;
 
-    // 1) Preserve the existing shift (work_date)
-    //
-    // DTR amendments are allowed to change the calendar date/time,
-    // but they must not move a task into a different shift.
-    $workDate = !empty($row['work_date'])
-        ? $row['work_date']
-        : $calendarDate;
 
-    // Legacy fallback only.
-    // For historical records that have no work_date,
-    // infer it using call_time.
-    if (empty($row['work_date']) && $callTime && $startTime && $startTime < $callTime) {
-        $dt = new DateTime($calendarDate);
-        $dt->modify('-1 day');
-        $workDate = $dt->format('Y-m-d');
-    }
+    /*
+    |--------------------------------------------------------------------------
+    | Legacy fallback
+    |--------------------------------------------------------------------------
+    */
 
-    $endDate = $calendarDate;
+    if (
+        empty($row['work_date']) &&
+        $callTime &&
+        $startTime &&
+        $startTime < $callTime
+    ) {
 
-    if (!empty($startTime) && !empty($endTime)) {
-
-        $startTs = strtotime($startTime);
-        $endTs   = strtotime($endTime);
-
-        if ($startTs !== false && $endTs !== false && $endTs < $startTs) {
-
-            $dt = new DateTime($calendarDate);
-            $dt->modify('+1 day');
-            $endDate = $dt->format('Y-m-d');
-
-            error_log(
-                "[OVERNIGHT DETECTED] Log ID {$id} | Date={$calendarDate} | Start={$startTime} | End={$endTime}"
+        $dt =
+            new DateTime(
+                $calendarDate
             );
+
+        $dt->modify('-1 day');
+
+        $workDate =
+            $dt->format('Y-m-d');
+    }
+
+
+    /*
+    |--------------------------------------------------------------------------
+    | End date
+    |--------------------------------------------------------------------------
+    */
+
+    $endDate =
+        $calendarDate;
+
+    if (
+        $startTime &&
+        $endTime
+    ) {
+
+        $startTs =
+            strtotime($startTime);
+
+        $endTs =
+            strtotime($endTime);
+
+        if (
+            $startTs !== false &&
+            $endTs !== false &&
+            $endTs < $startTs
+        ) {
+
+            $dt =
+                new DateTime(
+                    $calendarDate
+                );
+
+            $dt->modify('+1 day');
+
+            $endDate =
+                $dt->format('Y-m-d');
         }
     }
 
-    // 3) Persist work_date + end_date (and normalize times if needed)
-    $upd = $conn->prepare("
-        UPDATE {$table}
-        SET work_date = ?, end_date = ?
-        WHERE id = ?
-        LIMIT 1
-    ");
-    $upd->bind_param("ssi", $workDate, $endDate, $id);
-    $upd->execute();
+
+    $upd =
+        $conn->prepare("
+            UPDATE {$table}
+            SET
+                work_date = ?,
+                end_date = ?
+            WHERE id = ?
+            LIMIT 1
+        ");
+
+    $upd->bind_param(
+        "ssi",
+        $workDate,
+        $endDate,
+        $id
+    );
+
+    if (!$upd->execute()) {
+
+        throw new Exception(
+            "Unable to update work/end date: " .
+            $upd->error
+        );
+    }
+
     $upd->close();
 }
 
-if ($field === "date") {
-    // Payload format: newDate|newStart|newEnd
-    list($newDate, $newStart, $newEnd) = explode("|", $newValue . "||");
 
-    $newDate  = trim((string)$newDate);
-    $newStart = normalizeTime($newStart);
-    $newEnd   = normalizeTime($newEnd);
-
-    $sqlParts = [];
-    $params   = [];
-    $types    = "";
-
-    if (!empty($newDate)) {
-        $sqlParts[] = "date = ?";
-        $params[] = $newDate;
-        $types .= "s";
-    }
-    if (!empty($newStart)) {
-        $sqlParts[] = "start_time = ?";
-        $params[] = $newStart;
-        $types .= "s";
-    }
-    if (!empty($newEnd)) {
-        $sqlParts[] = "end_time = ?";
-        $params[] = $newEnd;
-        $types .= "s";
-    }
-
-    if (!empty($sqlParts)) {
-        $sql = "UPDATE {$target_table} SET " . implode(", ", $sqlParts) . " WHERE id = ?";
-        $params[] = $logId;
-        $types .= "i";
-
-        $upd = $conn->prepare($sql);
-        $upd->bind_param($types, ...$params);
-        $upd->execute();
-        $upd->close();
-
-        // ✅ Always resync work_date/end_date after date/time amendments
-        recompute_work_date_and_end_date($conn, $target_table, $logId);
-        // ✅ Recompute duration (overnight-safe); will only be meaningful when both times exist
-        recompute_duration_overnight($conn, $target_table, $logId);
-    }
-} elseif ($field === "start_time") {
-    // newValue may be "YYYY-MM-DD HH:MM:SS" or just "HH:MM:SS"
-    $parts = preg_split('/\s+/', $newValue);
-    $newDate = null;
-    $newStart = null;
-
-    if (count($parts) >= 2) {
-        $newDate  = trim($parts[0]);
-        $newStart = normalizeTime($parts[1]);
-    } else {
-        $newStart = normalizeTime($parts[0] ?? '');
-    }
-
-    if (empty($newStart)) {
-        echo json_encode(["status" => "error", "message" => "Invalid start_time value."]);
-        exit;
-    }
-
-    // Update start_time (+ optional calendar date)
-    /*$sqlParts = ["start_time = ?"];
-    $params = [$newStart];
-    $types = "s";
-
-    /*if (!empty($newDate)) {
-        $sqlParts[] = "date = ?";
-        $params[] = $newDate;
-        $types .= "s";
-    }
-
-    // Only allow date updates if this is actually a date amendment
-    if ($field === 'date' && !empty($newDate)) {
-        $sqlParts[] = "date = ?";
-        $params[] = $newDate;
-        $types .= "s";
-    }*/
-
-    $sqlParts = [];
-
-    $params = [];
-
-    $types = "";
-
-    /*
+/*
 |--------------------------------------------------------------------------
-| Update calendar date if supplied
+| FIND LOG TABLE
 |--------------------------------------------------------------------------
 */
-    if (!empty($newDate)) {
-        $sqlParts[] = "date = ?";
-        $params[] = $newDate;
-        $types .= "s";
+
+function findLogTable(
+    mysqli $conn,
+    int $logId
+): ?string {
+
+    foreach (
+        ['task_logs', 'task_logs_archive']
+        as $table
+    ) {
+
+        $stmt =
+            $conn->prepare("
+                SELECT id
+                FROM {$table}
+                WHERE id = ?
+                LIMIT 1
+            ");
+
+        $stmt->bind_param(
+            "i",
+            $logId
+        );
+
+        $stmt->execute();
+
+        $res =
+            $stmt->get_result();
+
+        if (
+            $res &&
+            $res->num_rows > 0
+        ) {
+
+            $stmt->close();
+
+            return $table;
+        }
+
+        $stmt->close();
     }
 
-    /*
+    return null;
+}
+
+
+/*
 |--------------------------------------------------------------------------
-| Update start time
+| GET LOG
 |--------------------------------------------------------------------------
 */
-    $sqlParts[] = "start_time = ?";
-    $params[] = $newStart;
-    $types .= "s";
 
-    $sql = "UPDATE {$target_table} SET " . implode(", ", $sqlParts) . " WHERE id = ?";
-    $params[] = $logId;
-    $types .= "i";
+function getLog(
+    mysqli $conn,
+    string $table,
+    int $logId
+): ?array {
 
-    $upd = $conn->prepare($sql);
-    $upd->bind_param($types, ...$params);
-    $upd->execute();
-    $upd->close();
+    $stmt =
+        $conn->prepare("
+            SELECT *
+            FROM {$table}
+            WHERE id = ?
+            LIMIT 1
+        ");
 
-    // ✅ Recompute duration of the edited log (overnight-safe)
-    /*recompute_work_date_and_end_date($conn, $target_table, $logId);
-    recompute_duration_overnight($conn, $target_table, $logId);*/
+    $stmt->bind_param(
+        "i",
+        $logId
+    );
 
-    /**
-     * ✅ SHIFT-AWARE previous-row adjustment:
-     * - Use work_date (shift day) instead of date (calendar day)
-     * - Search across BOTH task_logs and task_logs_archive
-     * - Pick the latest row BEFORE the amended row within the same shift timeline
-     */
-    $ctx = $conn->prepare("SELECT user_id, work_date, date FROM {$target_table} WHERE id = ? LIMIT 1");
-    $ctx->bind_param("i", $logId);
-    $ctx->execute();
-    $target = $ctx->get_result()->fetch_assoc();
-    $ctx->close();
+    $stmt->execute();
 
-    if ($target) {
-        $targetUser = (int)$target['user_id'];
-        $targetWorkDate = $target['work_date'] ?: $target['date']; // fallback
-        $targetCalendarDate = $newDate ?: ($target['date'] ?? null);
+    $row =
+        $stmt
+            ->get_result()
+            ->fetch_assoc();
 
-        if (!empty($targetWorkDate) && !empty($targetCalendarDate)) {
+    $stmt->close();
 
-            $prevSql = "
-              SELECT id, 'task_logs' AS src, date, start_time
-              FROM task_logs
-              WHERE user_id = ? AND work_date = ? AND id <> ?
-                AND (date < ? OR (date = ? AND start_time < ?))
+    return $row ?: null;
+}
 
-              UNION ALL
 
-              SELECT id, 'task_logs_archive' AS src, date, start_time
-              FROM task_logs_archive
-              WHERE user_id = ? AND work_date = ? AND id <> ?
-                AND (date < ? OR (date = ? AND start_time < ?))
+/*
+|--------------------------------------------------------------------------
+| GET USER SHIFT TIMELINE
+|--------------------------------------------------------------------------
+|
+| This is ONLY used to identify the immediate neighboring task.
+|
+| It does NOT mean that all rows will be modified.
+|
+*/
 
-              ORDER BY date DESC, start_time DESC
-              LIMIT 1
-            ";
+function getUserTimeline(
+    mysqli $conn,
+    int $userId,
+    string $workDate
+): array {
 
-            $prev = $conn->prepare($prevSql);
-            $prev->bind_param(
-                "isssssisssss",
-                $targetUser,
-                $targetWorkDate,
-                $logId,
-                $targetCalendarDate,
-                $targetCalendarDate,
-                $newStart,
-                $targetUser,
-                $targetWorkDate,
-                $logId,
-                $targetCalendarDate,
-                $targetCalendarDate,
-                $newStart
+    $sql = "
+
+        SELECT
+            id,
+            'task_logs' AS source_table,
+            user_id,
+            date,
+            work_date,
+            end_date,
+            start_time,
+            end_time,
+            task_description_id,
+            total_duration
+        FROM task_logs
+        WHERE user_id = ?
+          AND work_date = ?
+
+        UNION ALL
+
+        SELECT
+            id,
+            'task_logs_archive' AS source_table,
+            user_id,
+            date,
+            work_date,
+            end_date,
+            start_time,
+            end_time,
+            task_description_id,
+            total_duration
+        FROM task_logs_archive
+        WHERE user_id = ?
+          AND work_date = ?
+
+    ";
+
+    $stmt =
+        $conn->prepare($sql);
+
+    $stmt->bind_param(
+        "isis",
+        $userId,
+        $workDate,
+        $userId,
+        $workDate
+    );
+
+    $stmt->execute();
+
+    $result =
+        $stmt->get_result();
+
+    $rows = [];
+
+    while (
+        $row =
+            $result->fetch_assoc()
+    ) {
+
+        $start =
+            normalizeTime(
+                $row['start_time'] ?? null
             );
-            $prev->execute();
-            $prevRow = $prev->get_result()->fetch_assoc();
-            $prev->close();
 
-            if ($prevRow) {
-                $prevId = (int)$prevRow['id'];
-                $prevTable = $prevRow['src']; // task_logs or task_logs_archive
+        $row['_start_dt'] =
+            makeStartDateTime(
+                $row['date'],
+                $start
+            );
 
-                // Set previous end_time to the amended start_time
-                $adj = $conn->prepare("UPDATE {$prevTable} SET end_time = ? WHERE id = ?");
-                $adj->bind_param("si", $newStart, $prevId);
-                $adj->execute();
-                $adj->close();
+        $rows[] = $row;
+    }
 
-                // Recompute everything for previous row
-                recompute_work_date_and_end_date(
-                    $conn,
-                    $prevTable,
-                    $prevId
-                );
+    $stmt->close();
 
-                recompute_duration_overnight(
-                    $conn,
-                    $prevTable,
-                    $prevId
-                );
+
+    /*
+    |--------------------------------------------------------------------------
+    | Sort by actual start datetime
+    |--------------------------------------------------------------------------
+    */
+
+    usort(
+        $rows,
+        function ($a, $b) {
+
+            if (
+                !$a['_start_dt'] &&
+                !$b['_start_dt']
+            ) {
+                return 0;
+            }
+
+            if (!$a['_start_dt']) {
+                return 1;
+            }
+
+            if (!$b['_start_dt']) {
+                return -1;
+            }
+
+            if (
+                $a['_start_dt']->getTimestamp() ===
+                $b['_start_dt']->getTimestamp()
+            ) {
+
+                return
+                    ((int)$a['id']) <=>
+                    ((int)$b['id']);
+            }
+
+            return
+                $a['_start_dt']->getTimestamp() <=>
+                $b['_start_dt']->getTimestamp();
+        }
+    );
+
+
+    return $rows;
+}
+
+
+/*
+|--------------------------------------------------------------------------
+| FIND IMMEDIATE PREVIOUS TASK
+|--------------------------------------------------------------------------
+|
+| IMPORTANT:
+|
+| This function only identifies ONE neighboring task.
+| It does not modify anything.
+|
+*/
+
+function findPreviousTask(
+    array $timeline,
+    string $targetTable,
+    int $targetId,
+    string $targetDate,
+    string $targetStart
+): ?array {
+
+    $targetDateTime =
+        makeStartDateTime(
+            $targetDate,
+            $targetStart
+        );
+
+    if (!$targetDateTime) {
+        return null;
+    }
+
+
+    $previous = null;
+
+
+    foreach ($timeline as $row) {
+
+        if (
+            $row['source_table'] ===
+                $targetTable &&
+            (int)$row['id'] ===
+                $targetId
+        ) {
+            continue;
+        }
+
+
+        if (
+            !$row['_start_dt']
+        ) {
+            continue;
+        }
+
+
+        if (
+            $row['_start_dt']->getTimestamp() <
+            $targetDateTime->getTimestamp()
+        ) {
+
+            if (
+                $previous === null ||
+                $row['_start_dt']->getTimestamp() >
+                $previous['_start_dt']->getTimestamp()
+            ) {
+
+                $previous = $row;
             }
         }
     }
 
-    // --- SPECIAL HANDLING FOR END SHIFT ---
-    $descStmt = $conn->prepare("SELECT task_description_id FROM {$target_table} WHERE id = ? LIMIT 1");
-    $descStmt->bind_param("i", $logId);
-    $descStmt->execute();
-    $descIdRow = $descStmt->get_result()->fetch_assoc();
-    $descStmt->close();
 
-    $isEndShift = false;
-    if ($descIdRow && !empty($descIdRow['task_description_id'])) {
-        $descText = strtolower(getDescription($conn, $descIdRow['task_description_id']));
-        $isEndShift = strpos($descText, 'end shift') !== false;
+    return $previous;
+}
+
+
+/*
+|--------------------------------------------------------------------------
+| FIND IMMEDIATE NEXT TASK
+|--------------------------------------------------------------------------
+|
+| Used ONLY for validation / confirmation.
+|
+| It is NEVER automatically modified.
+|
+*/
+
+function findNextTask(
+    array $timeline,
+    string $targetTable,
+    int $targetId,
+    string $targetDate,
+    string $targetStart
+): ?array {
+
+    $targetDateTime =
+        makeStartDateTime(
+            $targetDate,
+            $targetStart
+        );
+
+    if (!$targetDateTime) {
+        return null;
     }
 
-    if ($isEndShift) {
-        // Force end_time = start_time for End Shift
-        $setEnd = $newStart;
-        $updEnd = $conn->prepare("UPDATE {$target_table} SET end_time = ? WHERE id = ?");
-        $updEnd->bind_param("si", $setEnd, $logId);
-        $updEnd->execute();
-        $updEnd->close();
 
-        // End shift should always have end_date aligned too
-        recompute_work_date_and_end_date($conn, $target_table, $logId);
-        recompute_duration_overnight($conn, $target_table, $logId);
+    $next = null;
+
+
+    foreach ($timeline as $row) {
+
+        if (
+            $row['source_table'] ===
+                $targetTable &&
+            (int)$row['id'] ===
+                $targetId
+        ) {
+            continue;
+        }
+
+
+        if (
+            !$row['_start_dt']
+        ) {
+            continue;
+        }
+
+
+        if (
+            $row['_start_dt']->getTimestamp() >
+            $targetDateTime->getTimestamp()
+        ) {
+
+            if (
+                $next === null ||
+                $row['_start_dt']->getTimestamp() <
+                $next['_start_dt']->getTimestamp()
+            ) {
+
+                $next = $row;
+            }
+        }
+    }
+
+
+    return $next;
+}
+
+
+/*
+|--------------------------------------------------------------------------
+| BUILD PREVIEW
+|--------------------------------------------------------------------------
+|
+| This determines ONLY what this amendment itself will modify.
+|
+*/
+
+function buildAmendmentPreview(
+    mysqli $conn,
+    array $amendment,
+    string $targetTable,
+    array $target
+): array {
+
+    $logId =
+        (int)$amendment['log_id'];
+
+    $field =
+        $amendment['field'];
+
+    $newValue =
+        trim(
+            (string)$amendment['new_value']
+        );
+
+
+    $preview = [
+        'requested_change' => null,
+        'related_change'   => null,
+        'warnings'         => []
+    ];
+
+
+    /*
+    |--------------------------------------------------------------------------
+    | START TIME
+    |--------------------------------------------------------------------------
+    */
+
+    if ($field === 'start_time') {
+
+        $parts =
+            preg_split(
+                '/\s+/',
+                $newValue
+            );
+
+
+        $newDate = null;
+
+        if (count($parts) >= 2) {
+
+            $newDate =
+                trim($parts[0]);
+
+            $newStart =
+                normalizeTime(
+                    $parts[1]
+                );
+
+        } else {
+
+            $newStart =
+                normalizeTime(
+                    $parts[0] ?? ''
+                );
+        }
+
+
+        if (!$newStart) {
+
+            throw new Exception(
+                "Invalid start_time value."
+            );
+        }
+
+
+        $effectiveDate =
+            $newDate ?: $target['date'];
+
+
+        $preview['requested_change'] = [
+            'table' => $targetTable,
+            'id' => $logId,
+            'field' => 'start_time',
+            'old_value' => $target['start_time'],
+            'new_value' => $newStart,
+            'description' =>
+                getDescription(
+                    $conn,
+                    (int)$target['task_description_id']
+                )
+        ];
+
+
+        /*
+        |--------------------------------------------------------------------------
+        | Get timeline
+        |--------------------------------------------------------------------------
+        */
+
+        $workDate =
+            !empty($target['work_date'])
+                ? $target['work_date']
+                : $target['date'];
+
+
+        $timeline =
+            getUserTimeline(
+                $conn,
+                (int)$target['user_id'],
+                $workDate
+            );
+
+
+        /*
+        |--------------------------------------------------------------------------
+        | Find immediate previous task
+        |--------------------------------------------------------------------------
+        */
+
+        $previous =
+            findPreviousTask(
+                $timeline,
+                $targetTable,
+                $logId,
+                $effectiveDate,
+                $newStart
+            );
+
+
+        if ($previous) {
+
+            /*
+            |--------------------------------------------------------------------------
+            | Only the previous task's END is affected.
+            |
+            | Nothing after the requested task is changed.
+            |--------------------------------------------------------------------------
+            */
+
+            if (
+                !isEndShift(
+                    $conn,
+                    !empty(
+                        $previous['task_description_id']
+                    )
+                        ? (int)$previous[
+                            'task_description_id'
+                        ]
+                        : null
+                )
+            ) {
+
+                $preview['related_change'] = [
+
+                    'table' =>
+                        $previous['source_table'],
+
+                    'id' =>
+                        (int)$previous['id'],
+
+                    'field' =>
+                        'end_time',
+
+                    'old_value' =>
+                        $previous['end_time'],
+
+                    'new_value' =>
+                        $newStart,
+
+                    'description' =>
+                        getDescription(
+                            $conn,
+                            (int)$previous[
+                                'task_description_id'
+                            ]
+                        ),
+
+                    'reason' =>
+                        'Immediate previous task boundary'
+                ];
+            }
+        }
+
+
+        /*
+        |--------------------------------------------------------------------------
+        | Find next task for validation ONLY
+        |--------------------------------------------------------------------------
+        */
+
+        $next =
+            findNextTask(
+                $timeline,
+                $targetTable,
+                $logId,
+                $effectiveDate,
+                $newStart
+            );
+
+
+        if ($next) {
+
+            $nextStart =
+                normalizeTime(
+                    $next['start_time']
+                );
+
+
+            if ($nextStart) {
+
+                $newStartDt =
+                    makeStartDateTime(
+                        $effectiveDate,
+                        $newStart
+                    );
+
+                $nextStartDt =
+                    makeStartDateTime(
+                        $next['date'],
+                        $nextStart
+                    );
+
+
+                if (
+                    $newStartDt &&
+                    $nextStartDt &&
+                    $nextStartDt <= $newStartDt
+                ) {
+
+                    $preview['warnings'][] =
+                        "The amended start time occurs at or after the next task's start time. The next task will NOT be modified automatically.";
+                }
+            }
+        }
+
+
+    /*
+    |--------------------------------------------------------------------------
+    | END TIME
+    |--------------------------------------------------------------------------
+    */
+
+    } elseif ($field === 'end_time') {
+
+        $newEnd =
+            normalizeTime(
+                $newValue
+            );
+
+
+        if (!$newEnd) {
+
+            throw new Exception(
+                "Invalid end_time value."
+            );
+        }
+
+
+        $preview['requested_change'] = [
+
+            'table' =>
+                $targetTable,
+
+            'id' =>
+                $logId,
+
+            'field' =>
+                'end_time',
+
+            'old_value' =>
+                $target['end_time'],
+
+            'new_value' =>
+                $newEnd,
+
+            'description' =>
+                getDescription(
+                    $conn,
+                    (int)$target[
+                        'task_description_id'
+                    ]
+                )
+        ];
+
+
+        /*
+        |--------------------------------------------------------------------------
+        | Validate next task ONLY.
+        |
+        | Do NOT change it.
+        |--------------------------------------------------------------------------
+        */
+
+        $workDate =
+            !empty($target['work_date'])
+                ? $target['work_date']
+                : $target['date'];
+
+
+        $timeline =
+            getUserTimeline(
+                $conn,
+                (int)$target['user_id'],
+                $workDate
+            );
+
+
+        $next =
+            findNextTask(
+                $timeline,
+                $targetTable,
+                $logId,
+                $target['date'],
+                normalizeTime(
+                    $target['start_time']
+                )
+            );
+
+
+        if ($next) {
+
+            $targetStart =
+                normalizeTime(
+                    $target['start_time']
+                );
+
+
+            $newEndDt =
+                makeEndDateTime(
+                    $target['date'],
+                    $targetStart,
+                    $newEnd
+                );
+
+
+            $nextStartDt =
+                makeStartDateTime(
+                    $next['date'],
+                    normalizeTime(
+                        $next['start_time']
+                    )
+                );
+
+
+            if (
+                $newEndDt &&
+                $nextStartDt &&
+                $newEndDt >
+                $nextStartDt
+            ) {
+
+                $preview['warnings'][] =
+                    "The requested end time extends beyond the next task's start time. The next task will NOT be modified automatically.";
+            }
+        }
+
+
+    /*
+    |--------------------------------------------------------------------------
+    | DATE AMENDMENT
+    |--------------------------------------------------------------------------
+    */
+
+    } elseif ($field === 'date') {
+
+        $parts =
+            explode(
+                '|',
+                $newValue . '||'
+            );
+
+
+        $newDate =
+            trim(
+                (string)($parts[0] ?? '')
+            );
+
+        $newStart =
+            normalizeTime(
+                $parts[1] ?? null
+            );
+
+        $newEnd =
+            normalizeTime(
+                $parts[2] ?? null
+            );
+
+
+        $preview['requested_change'] = [
+
+            'table' =>
+                $targetTable,
+
+            'id' =>
+                $logId,
+
+            'field' =>
+                'date',
+
+            'old_value' =>
+                $target['date'],
+
+            'new_value' =>
+                $newDate,
+
+            'old_start' =>
+                $target['start_time'],
+
+            'new_start' =>
+                $newStart,
+
+            'old_end' =>
+                $target['end_time'],
+
+            'new_end' =>
+                $newEnd,
+
+            'description' =>
+                getDescription(
+                    $conn,
+                    (int)$target[
+                        'task_description_id'
+                    ]
+                )
+        ];
+
     } else {
-        // Regular log: recompute duration once
-        recompute_work_date_and_end_date($conn, $target_table, $logId);
-        recompute_duration_overnight($conn, $target_table, $logId);
+
+        throw new Exception(
+            "Unsupported amendment field."
+        );
     }
-} elseif ($field === "end_time") {
-    $newEnd = normalizeTime($newValue);
-    if (empty($newEnd)) {
-        echo json_encode(["status" => "error", "message" => "Invalid end_time value."]);
+
+
+    return $preview;
+}
+
+
+/*
+|--------------------------------------------------------------------------
+| SECURITY
+|--------------------------------------------------------------------------
+*/
+
+if (
+    !$userId ||
+    !in_array(
+        $userRole,
+        [
+            'admin',
+            'executive',
+            'hr',
+            'supervisor'
+        ]
+    )
+) {
+
+    echo json_encode([
+        'status' => 'error',
+        'message' => 'Unauthorized'
+    ]);
+
+    exit;
+}
+
+
+$requestId =
+    $_POST['request_id'] ?? null;
+
+$decision =
+    $_POST['decision'] ?? null;
+
+$confirmed =
+    isset($_POST['confirmed']) &&
+    (string)$_POST['confirmed'] === '1';
+
+
+if (
+    !$requestId ||
+    !in_array(
+        $decision,
+        ['Approved', 'Rejected']
+    )
+) {
+
+    echo json_encode([
+        'status' => 'error',
+        'message' => 'Invalid input'
+    ]);
+
+    exit;
+}
+
+
+/*
+|--------------------------------------------------------------------------
+| FETCH AMENDMENT
+|--------------------------------------------------------------------------
+*/
+
+$stmt =
+    $conn->prepare("
+        SELECT *
+        FROM dtr_amendments
+        WHERE id = ?
+        LIMIT 1
+    ");
+
+$stmt->bind_param(
+    "i",
+    $requestId
+);
+
+$stmt->execute();
+
+$amendment =
+    $stmt
+        ->get_result()
+        ->fetch_assoc();
+
+$stmt->close();
+
+
+if (!$amendment) {
+
+    echo json_encode([
+        'status' => 'error',
+        'message' => 'Request not found'
+    ]);
+
+    exit;
+}
+
+
+/*
+|--------------------------------------------------------------------------
+| ONLY PENDING REQUESTS
+|--------------------------------------------------------------------------
+*/
+
+if (
+    $amendment['status'] !== 'Pending'
+) {
+
+    echo json_encode([
+        'status' => 'error',
+        'message' =>
+            'This amendment has already been processed.'
+    ]);
+
+    exit;
+}
+
+
+/*
+|--------------------------------------------------------------------------
+| SUPERVISOR SELF APPROVAL
+|--------------------------------------------------------------------------
+*/
+
+if (
+    $userRole === 'supervisor' &&
+    (int)$amendment['user_id'] ===
+        (int)$userId
+) {
+
+    echo json_encode([
+        'status' => 'error',
+        'message' =>
+            'You cannot approve or reject your own request.'
+    ]);
+
+    exit;
+}
+
+
+/*
+|--------------------------------------------------------------------------
+| REJECT
+|--------------------------------------------------------------------------
+*/
+
+if ($decision === 'Rejected') {
+
+    $stmt =
+        $conn->prepare("
+            UPDATE dtr_amendments
+            SET
+                status = 'Rejected',
+                processed_by = ?,
+                processed_at = NOW()
+            WHERE id = ?
+              AND status = 'Pending'
+        ");
+
+    $stmt->bind_param(
+        "ii",
+        $userId,
+        $requestId
+    );
+
+    if (!$stmt->execute()) {
+
+        $error =
+            $stmt->error;
+
+        $stmt->close();
+
+        echo json_encode([
+            'status' => 'error',
+            'message' => $error
+        ]);
+
         exit;
     }
 
-    $sql = "UPDATE {$target_table} SET end_time = ? WHERE id = ?";
-    $upd = $conn->prepare($sql);
-    $upd->bind_param("si", $newEnd, $logId);
-    $upd->execute();
-    $upd->close();
+    $stmt->close();
 
-    // ✅ Recompute duration overnight-safe
-    recompute_work_date_and_end_date($conn, $target_table, $logId);
-    recompute_duration_overnight($conn, $target_table, $logId);
+
+    echo json_encode([
+        'status' => 'success',
+        'message' =>
+            'Request rejected.'
+    ]);
+
+    exit;
 }
 
-echo json_encode(["status" => "success", "message" => "Amendment processed successfully."]);
+
+/*
+|--------------------------------------------------------------------------
+| APPROVAL INFORMATION
+|--------------------------------------------------------------------------
+*/
+
+$logId =
+    (int)(
+        $amendment['log_id'] ?? 0
+    );
+
+$field =
+    $amendment['field'] ?? '';
+
+$newValue =
+    trim(
+        (string)(
+            $amendment['new_value'] ?? ''
+        )
+    );
+
+
+$targetTable =
+    findLogTable(
+        $conn,
+        $logId
+    );
+
+
+if (!$targetTable) {
+
+    echo json_encode([
+        'status' => 'error',
+        'message' =>
+            'Original log not found in either table.'
+    ]);
+
+    exit;
+}
+
+
+$target =
+    getLog(
+        $conn,
+        $targetTable,
+        $logId
+    );
+
+
+if (!$target) {
+
+    echo json_encode([
+        'status' => 'error',
+        'message' =>
+            'Unable to retrieve original task log.'
+    ]);
+
+    exit;
+}
+
+
+/*
+|--------------------------------------------------------------------------
+| CONFIRMATION / DRY RUN
+|--------------------------------------------------------------------------
+|
+| IMPORTANT:
+|
+| This does NOT change the database.
+|
+*/
+
+if (!$confirmed) {
+
+    try {
+
+        $preview =
+            buildAmendmentPreview(
+                $conn,
+                $amendment,
+                $targetTable,
+                $target
+            );
+
+
+        echo json_encode([
+
+            'status' =>
+                'confirmation_required',
+
+            'message' =>
+                'Please review the requested amendment before approving.',
+
+            'request_id' =>
+                (int)$requestId,
+
+            'log_id' =>
+                $logId,
+
+            'requested_change' =>
+                $preview[
+                    'requested_change'
+                ],
+
+            'related_change' =>
+                $preview[
+                    'related_change'
+                ],
+
+            'warnings' =>
+                $preview[
+                    'warnings'
+                ]
+
+        ]);
+
+    } catch (Throwable $e) {
+
+        error_log(
+            '[DTR AMENDMENT PREVIEW] ' .
+            $e->getMessage()
+        );
+
+        echo json_encode([
+            'status' => 'error',
+            'message' =>
+                $e->getMessage()
+        ]);
+    }
+
+    exit;
+}
+
+
+/*
+|--------------------------------------------------------------------------
+| ACTUAL APPROVAL
+|--------------------------------------------------------------------------
+*/
+
+$conn->begin_transaction();
+
+try {
+
+    /*
+    |--------------------------------------------------------------------------
+    | Re-lock amendment
+    |--------------------------------------------------------------------------
+    |
+    | Prevents two approvers from approving the same request.
+    |
+    */
+
+    $stmt =
+        $conn->prepare("
+            SELECT *
+            FROM dtr_amendments
+            WHERE id = ?
+            LIMIT 1
+            FOR UPDATE
+        ");
+
+    $stmt->bind_param(
+        "i",
+        $requestId
+    );
+
+    $stmt->execute();
+
+    $amendment =
+        $stmt
+            ->get_result()
+            ->fetch_assoc();
+
+    $stmt->close();
+
+
+    if (
+        !$amendment ||
+        $amendment['status'] !== 'Pending'
+    ) {
+
+        throw new Exception(
+            'This amendment has already been processed.'
+        );
+    }
+
+
+    $logId =
+        (int)$amendment['log_id'];
+
+    $field =
+        $amendment['field'];
+
+    $newValue =
+        trim(
+            (string)$amendment['new_value']
+        );
+
+
+    /*
+    |--------------------------------------------------------------------------
+    | Resolve target table again
+    |--------------------------------------------------------------------------
+    */
+
+    $targetTable =
+        findLogTable(
+            $conn,
+            $logId
+        );
+
+
+    if (!$targetTable) {
+
+        throw new Exception(
+            'Original log not found.'
+        );
+    }
+
+
+    /*
+    |--------------------------------------------------------------------------
+    | Get CURRENT target row
+    |--------------------------------------------------------------------------
+    |
+    | Important:
+    | We re-read it after the confirmation request.
+    |
+    */
+
+    $target =
+        getLog(
+            $conn,
+            $targetTable,
+            $logId
+        );
+
+
+    if (!$target) {
+
+        throw new Exception(
+            'Unable to retrieve current task log.'
+        );
+    }
+
+
+    /*
+    |--------------------------------------------------------------------------
+    | START TIME AMENDMENT
+    |--------------------------------------------------------------------------
+    */
+
+    if ($field === 'start_time') {
+
+        $parts =
+            preg_split(
+                '/\s+/',
+                $newValue
+            );
+
+
+        $newDate = null;
+
+
+        if (count($parts) >= 2) {
+
+            $newDate =
+                trim($parts[0]);
+
+            $newStart =
+                normalizeTime(
+                    $parts[1]
+                );
+
+        } else {
+
+            $newStart =
+                normalizeTime(
+                    $parts[0] ?? ''
+                );
+        }
+
+
+        if (!$newStart) {
+
+            throw new Exception(
+                'Invalid start_time value.'
+            );
+        }
+
+
+        /*
+        |--------------------------------------------------------------------------
+        | Determine date to use
+        |--------------------------------------------------------------------------
+        */
+
+        $effectiveDate =
+            $newDate
+                ?: $target['date'];
+
+
+        /*
+        |--------------------------------------------------------------------------
+        | Find immediate previous task BEFORE modifying target
+        |--------------------------------------------------------------------------
+        */
+
+        $targetWorkDate =
+            !empty($target['work_date'])
+                ? $target['work_date']
+                : $target['date'];
+
+
+        $timeline =
+            getUserTimeline(
+                $conn,
+                (int)$target['user_id'],
+                $targetWorkDate
+            );
+
+
+        $previous =
+            findPreviousTask(
+                $timeline,
+                $targetTable,
+                $logId,
+                $effectiveDate,
+                $newStart
+            );
+
+
+        /*
+        |--------------------------------------------------------------------------
+        | Update ONLY requested task
+        |--------------------------------------------------------------------------
+        */
+
+        $sqlParts = [];
+        $params   = [];
+        $types    = "";
+
+
+        if ($newDate) {
+
+            $sqlParts[] =
+                'date = ?';
+
+            $params[] =
+                $newDate;
+
+            $types .= 's';
+        }
+
+
+        $sqlParts[] =
+            'start_time = ?';
+
+        $params[] =
+            $newStart;
+
+        $types .= 's';
+
+
+        $sql =
+            "UPDATE {$targetTable}
+             SET " .
+            implode(
+                ', ',
+                $sqlParts
+            ) .
+            " WHERE id = ?
+              LIMIT 1";
+
+
+        $params[] =
+            $logId;
+
+        $types .= 'i';
+
+
+        $upd =
+            $conn->prepare($sql);
+
+        $upd->bind_param(
+            $types,
+            ...$params
+        );
+
+
+        if (!$upd->execute()) {
+
+            throw new Exception(
+                'Unable to update amended task: ' .
+                $upd->error
+            );
+        }
+
+        $upd->close();
+
+
+        /*
+        |--------------------------------------------------------------------------
+        | END SHIFT
+        |--------------------------------------------------------------------------
+        |
+        | End Shift always has:
+        |
+        | start_time = end_time
+        |
+        */
+
+        $currentDescription =
+            getDescription(
+                $conn,
+                (int)$target[
+                    'task_description_id'
+                ]
+            );
+
+
+        $isTargetEndShift =
+            strpos(
+                strtolower(
+                    $currentDescription
+                ),
+                'end shift'
+            ) !== false;
+
+
+        if ($isTargetEndShift) {
+
+            $upd =
+                $conn->prepare("
+                    UPDATE {$targetTable}
+                    SET end_time = ?
+                    WHERE id = ?
+                    LIMIT 1
+                ");
+
+            $upd->bind_param(
+                "si",
+                $newStart,
+                $logId
+            );
+
+
+            if (!$upd->execute()) {
+
+                throw new Exception(
+                    'Unable to synchronize End Shift: ' .
+                    $upd->error
+                );
+            }
+
+            $upd->close();
+        }
+
+
+        /*
+        |--------------------------------------------------------------------------
+        | DIRECT PREVIOUS-TASK ALIGNMENT
+        |--------------------------------------------------------------------------
+        |
+        | THIS IS THE ONLY OTHER TASK WE ARE ALLOWED TO TOUCH.
+        |
+        | We do NOT scan/fix the rest of the shift.
+        |
+        */
+
+        if (
+            $previous &&
+            !isEndShift(
+                $conn,
+                !empty(
+                    $previous[
+                        'task_description_id'
+                    ]
+                )
+                    ? (int)$previous[
+                        'task_description_id'
+                    ]
+                    : null
+            )
+        ) {
+
+            $previousTable =
+                $previous[
+                    'source_table'
+                ];
+
+            $previousId =
+                (int)$previous['id'];
+
+
+            /*
+            |--------------------------------------------------------------------------
+            | Set previous end to the approved start.
+            |--------------------------------------------------------------------------
+            */
+
+            $adj =
+                $conn->prepare("
+                    UPDATE {$previousTable}
+                    SET end_time = ?
+                    WHERE id = ?
+                    LIMIT 1
+                ");
+
+            $adj->bind_param(
+                "si",
+                $newStart,
+                $previousId
+            );
+
+
+            if (!$adj->execute()) {
+
+                throw new Exception(
+                    'Unable to align previous task: ' .
+                    $adj->error
+                );
+            }
+
+            $adj->close();
+
+
+            /*
+            |--------------------------------------------------------------------------
+            | Recalculate ONLY previous task.
+            |--------------------------------------------------------------------------
+            */
+
+            recompute_work_date_and_end_date(
+                $conn,
+                $previousTable,
+                $previousId
+            );
+
+            recompute_duration_overnight(
+                $conn,
+                $previousTable,
+                $previousId
+            );
+        }
+
+
+        /*
+        |--------------------------------------------------------------------------
+        | Recalculate ONLY amended task.
+        |--------------------------------------------------------------------------
+        */
+
+        recompute_work_date_and_end_date(
+            $conn,
+            $targetTable,
+            $logId
+        );
+
+        recompute_duration_overnight(
+            $conn,
+            $targetTable,
+            $logId
+        );
+
+
+    /*
+    |--------------------------------------------------------------------------
+    | END TIME AMENDMENT
+    |--------------------------------------------------------------------------
+    |
+    | Only the requested task is modified.
+    |
+    | The next task is NEVER automatically modified.
+    |--------------------------------------------------------------------------
+    */
+
+    } elseif ($field === 'end_time') {
+
+        $newEnd =
+            normalizeTime(
+                $newValue
+            );
+
+
+        if (!$newEnd) {
+
+            throw new Exception(
+                'Invalid end_time value.'
+            );
+        }
+
+
+        $upd =
+            $conn->prepare("
+                UPDATE {$targetTable}
+                SET end_time = ?
+                WHERE id = ?
+                LIMIT 1
+            ");
+
+        $upd->bind_param(
+            "si",
+            $newEnd,
+            $logId
+        );
+
+
+        if (!$upd->execute()) {
+
+            throw new Exception(
+                'Unable to update end time: ' .
+                $upd->error
+            );
+        }
+
+        $upd->close();
+
+
+        /*
+        |--------------------------------------------------------------------------
+        | Recalculate ONLY requested task.
+        |--------------------------------------------------------------------------
+        */
+
+        recompute_work_date_and_end_date(
+            $conn,
+            $targetTable,
+            $logId
+        );
+
+        recompute_duration_overnight(
+            $conn,
+            $targetTable,
+            $logId
+        );
+
+
+    /*
+    |--------------------------------------------------------------------------
+    | DATE AMENDMENT
+    |--------------------------------------------------------------------------
+    |
+    | Only fields contained in the amendment are changed.
+    |--------------------------------------------------------------------------
+    */
+
+    } elseif ($field === 'date') {
+
+        $parts =
+            explode(
+                '|',
+                $newValue . '||'
+            );
+
+
+        $newDate =
+            trim(
+                (string)(
+                    $parts[0] ?? ''
+                )
+            );
+
+        $newStart =
+            normalizeTime(
+                $parts[1] ?? null
+            );
+
+        $newEnd =
+            normalizeTime(
+                $parts[2] ?? null
+            );
+
+
+        $sqlParts = [];
+        $params   = [];
+        $types    = "";
+
+
+        if ($newDate !== '') {
+
+            $sqlParts[] =
+                'date = ?';
+
+            $params[] =
+                $newDate;
+
+            $types .= 's';
+        }
+
+
+        if ($newStart !== null) {
+
+            $sqlParts[] =
+                'start_time = ?';
+
+            $params[] =
+                $newStart;
+
+            $types .= 's';
+        }
+
+
+        if ($newEnd !== null) {
+
+            $sqlParts[] =
+                'end_time = ?';
+
+            $params[] =
+                $newEnd;
+
+            $types .= 's';
+        }
+
+
+        if (!empty($sqlParts)) {
+
+            $sql =
+                "UPDATE {$targetTable}
+                 SET " .
+                implode(
+                    ', ',
+                    $sqlParts
+                ) .
+                " WHERE id = ?
+                  LIMIT 1";
+
+
+            $params[] =
+                $logId;
+
+            $types .= 'i';
+
+
+            $upd =
+                $conn->prepare($sql);
+
+            $upd->bind_param(
+                $types,
+                ...$params
+            );
+
+
+            if (!$upd->execute()) {
+
+                throw new Exception(
+                    'Unable to update date amendment: ' .
+                    $upd->error
+                );
+            }
+
+            $upd->close();
+        }
+
+
+        /*
+        |--------------------------------------------------------------------------
+        | Only amended task is recalculated.
+        |--------------------------------------------------------------------------
+        */
+
+        recompute_work_date_and_end_date(
+            $conn,
+            $targetTable,
+            $logId
+        );
+
+        recompute_duration_overnight(
+            $conn,
+            $targetTable,
+            $logId
+        );
+
+
+    } else {
+
+        throw new Exception(
+            'Unsupported amendment field.'
+        );
+    }
+
+
+    /*
+    |--------------------------------------------------------------------------
+    | APPROVE AMENDMENT
+    |--------------------------------------------------------------------------
+    */
+
+    $statusStmt =
+        $conn->prepare("
+            UPDATE dtr_amendments
+            SET
+                status = 'Approved',
+                processed_by = ?,
+                processed_at = NOW()
+            WHERE id = ?
+              AND status = 'Pending'
+        ");
+
+    $statusStmt->bind_param(
+        "ii",
+        $userId,
+        $requestId
+    );
+
+
+    if (!$statusStmt->execute()) {
+
+        throw new Exception(
+            'Unable to approve amendment: ' .
+            $statusStmt->error
+        );
+    }
+
+
+    if (
+        $statusStmt->affected_rows !== 1
+    ) {
+
+        throw new Exception(
+            'Amendment could not be approved.'
+        );
+    }
+
+
+    $statusStmt->close();
+
+
+    /*
+    |--------------------------------------------------------------------------
+    | COMMIT
+    |--------------------------------------------------------------------------
+    */
+
+    $conn->commit();
+
+
+    /*
+    |--------------------------------------------------------------------------
+    | RESPONSE
+    |--------------------------------------------------------------------------
+    */
+
+    echo json_encode([
+
+        'status' =>
+            'success',
+
+        'message' =>
+            'Amendment approved successfully.',
+
+        /*
+        | 1 means the requested task itself was changed.
+        | related_count indicates whether its immediate previous
+        | task boundary was also adjusted.
+        */
+
+        'related_count' =>
+            (
+                isset($previous) &&
+                $previous
+            )
+                ? 1
+                : 0
+
+    ]);
+
+} catch (Throwable $e) {
+
+    /*
+    |--------------------------------------------------------------------------
+    | ROLLBACK
+    |--------------------------------------------------------------------------
+    */
+
+    $conn->rollback();
+
+
+    error_log(
+        '[DTR AMENDMENT ERROR] ' .
+        $e->getMessage()
+    );
+
+
+    echo json_encode([
+
+        'status' =>
+            'error',
+
+        'message' =>
+            'Approval failed. No changes were saved.',
+
+        'debug' =>
+            $e->getMessage()
+
+    ]);
+}
