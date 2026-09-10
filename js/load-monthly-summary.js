@@ -1132,9 +1132,17 @@ async function loadDetailedTaskLogs({ validate = true } = {}) {
                 : "remove HOOP eligibility from this task";
 
             // =============================
-            // SHOW ALERT FIRST
+            // YES / NO CONFIRMATION
             // =============================
-            //confirmHOOPChange(actionText);
+            const confirmed = confirm(
+              `Are you sure you want to ${actionText}?`,
+            );
+
+            // User clicked NO
+            if (!confirmed) {
+              toggle.checked = !toggle.checked;
+              return;
+            }
 
             // Prevent multiple clicks while saving
             toggle.disabled = true;
