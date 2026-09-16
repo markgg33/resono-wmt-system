@@ -122,12 +122,18 @@ $sql = "
 // -------------------------------------------------
 $params = [];
 $types = '';
+
 if (!empty($departmentIds)) {
     $placeholders = implode(',', array_fill(0, count($departmentIds), '?'));
     $sql .= " WHERE COALESCE(d.id, d2.id) IN ($placeholders)";
     $types = str_repeat('i', count($departmentIds));
     $params = $departmentIds;
 }
+
+// -------------------------------------------------
+// 🔹 Sort alphabetically by first name
+// -------------------------------------------------
+$sql .= " ORDER BY LOWER(u.first_name) ASC, LOWER(u.last_name) ASC";
 
 // -------------------------------------------------
 // 🔹 Prepare and execute

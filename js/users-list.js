@@ -49,7 +49,7 @@ document.addEventListener("DOMContentLoaded", function () {
             departmentsDisplay = user.departments
               .map(
                 (d) =>
-                  `<span class="dept-badge bg-success text-white">${d.name}</span>`
+                  `<span class="dept-badge bg-success text-white">${d.name}</span>`,
               )
               .join(" ");
           } else if (user.department_name) {
@@ -60,8 +60,8 @@ document.addEventListener("DOMContentLoaded", function () {
           <tr>
             <td><img src="${image}" class="rounded-circle" width="50" height="50" style="object-fit:cover;"></td>
             <td>${user.first_name} ${user.middle_name || ""} ${
-            user.last_name
-          }</td>
+              user.last_name
+            }</td>
             <td>${departmentsDisplay}</td>
             <td>${user.role}</td>
             <td class="text-center">
@@ -73,15 +73,20 @@ document.addEventListener("DOMContentLoaded", function () {
               </div>
             </td>
             <td class="text-center">
-              <button class="btn btn-sm btn-success editUserBtn" data-id="${
+              <button class="btn-user-action-edit editUserBtn" data-id="${
                 user.id
               }">
                 <i class="fa-solid fa-pen-to-square"></i>
               </button>
-              <button class="btn btn-sm btn-danger deleteUserBtn" data-id="${
+              <!--button class="btn-user-action-delete btn-danger deleteUserBtn" data-id="${
                 user.id
               }">
-                <i class="fa-solid fa-trash"></i>
+                <i class="fa-solid fa-trash"></i-->
+              </button>
+              <button class="btn-user-action-reset btn-danger resetUserBtn" data-id="${
+                user.id
+              }">
+                <i class="fa-solid fa-rotate-left"></i>
               </button>
             </td>
           </tr>`;
@@ -123,6 +128,10 @@ document.addEventListener("DOMContentLoaded", function () {
           });
         });
 
+        //=================================
+        // DELETE USER FUNCTION
+        //=================================
+
         document.querySelectorAll(".deleteUserBtn").forEach((btn) => {
           btn.addEventListener("click", function () {
             if (!confirm("Are you sure you want to delete this user?")) return;
@@ -135,6 +144,47 @@ document.addEventListener("DOMContentLoaded", function () {
               .then((data) => {
                 alert(data.success || data.error);
                 if (data.success) loadUsers(currentDepartment, currentPage);
+              });
+          });
+        });
+
+        //=================================
+        // RESET USER PASSWORD FUNCTION
+        //=================================
+
+        document.querySelectorAll(".resetUserBtn").forEach((btn) => {
+          btn.addEventListener("click", function () {
+            const userId = this.dataset.id;
+
+            if (
+              !confirm(
+                "Are you sure you want to reset this user's password?\n\n" +
+                  "The password will be reset to the default password.",
+              )
+            ) {
+              return;
+            }
+
+            fetch("../backend/reset_user_password.php", {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+              },
+              body: JSON.stringify({
+                id: userId,
+              }),
+            })
+              .then((res) => res.json())
+              .then((data) => {
+                if (data.success) {
+                  alert(data.success);
+                } else {
+                  alert(data.error || "Failed to reset password.");
+                }
+              })
+              .catch((error) => {
+                console.error("Reset password error:", error);
+                alert("An error occurred while resetting the password.");
               });
           });
         });
@@ -154,7 +204,8 @@ document.addEventListener("DOMContentLoaded", function () {
     paginationEl.innerHTML = "";
 
     if (!totalItems) {
-      paginationEl.innerHTML = '<li class="page-item disabled"><span class="page-link">No users</span></li>';
+      paginationEl.innerHTML =
+        '<li class="page-item disabled"><span class="page-link">No users</span></li>';
       return;
     }
 
@@ -183,7 +234,8 @@ document.addEventListener("DOMContentLoaded", function () {
     nextLi.innerHTML = `<a class="page-link" href="#">Next</a>`;
     nextLi.addEventListener("click", (e) => {
       e.preventDefault();
-      if (currentPage < totalPages) loadUsers(currentDepartment, currentPage + 1);
+      if (currentPage < totalPages)
+        loadUsers(currentDepartment, currentPage + 1);
     });
     paginationEl.appendChild(nextLi);
   }
@@ -378,19 +430,19 @@ document.addEventListener("DOMContentLoaded", function () {
         // ⭐ LOAD EXISTING LEAVE BALANCES ⭐
         // ============================
         document.getElementById("admin_edit_vacationLeave").value = parseFloat(
-          user.vacationLeave || 0
+          user.vacationLeave || 0,
         ).toFixed(2);
 
         document.getElementById("admin_edit_sickLeave").value = parseFloat(
-          user.sickLeave || 0
+          user.sickLeave || 0,
         ).toFixed(2);
 
         document.getElementById("admin_edit_compLeave").value = parseFloat(
-          user.compLeave || 0
+          user.compLeave || 0,
         ).toFixed(2);
 
         document.getElementById("admin_edit_emergencyLeave").value = parseFloat(
-          user.emergencyLeave || 0
+          user.emergencyLeave || 0,
         ).toFixed(2);
 
         // ============================
@@ -398,10 +450,10 @@ document.addEventListener("DOMContentLoaded", function () {
         // ============================
 
         const departmentField = document.getElementById(
-          "adminEditDepartmentField"
+          "adminEditDepartmentField",
         );
         const departmentDropdown = document.getElementById(
-          "adminEditDepartmentDropdown"
+          "adminEditDepartmentDropdown",
         );
         const hiddenInput = document.getElementById("admin_edit_departments");
         const dropdownBtn = departmentField.querySelector(".dropdown-toggle");
@@ -420,15 +472,15 @@ document.addEventListener("DOMContentLoaded", function () {
               <input type="checkbox" value="${d.id}" data-name="${d.name}" class="dept-checkbox me-2"> ${d.name}
             </label>
             <input type="radio" name="editPrimaryDept" value="${d.id}" class="dept-primary ms-4" title="Set Primary">
-          </li>`
+          </li>`,
               )
               .join("");
 
             const userDeptIds = (user.departments || []).map((d) =>
-              String(d.id)
+              String(d.id),
             );
             const primaryDeptId = (user.departments || []).find(
-              (d) => d.is_primary
+              (d) => d.is_primary,
             )?.id;
 
             departmentDropdown
@@ -439,7 +491,7 @@ document.addEventListener("DOMContentLoaded", function () {
                 }
                 checkbox.addEventListener("change", () => {
                   const radio = departmentDropdown.querySelector(
-                    `.dept-primary[value="${checkbox.value}"]`
+                    `.dept-primary[value="${checkbox.value}"]`,
                   );
                   if (!checkbox.checked && radio.checked) {
                     radio.checked = false;
@@ -456,7 +508,7 @@ document.addEventListener("DOMContentLoaded", function () {
                 }
                 radio.addEventListener("change", () => {
                   const checkbox = departmentDropdown.querySelector(
-                    `.dept-checkbox[value="${radio.value}"]`
+                    `.dept-checkbox[value="${radio.value}"]`,
                   );
                   if (!checkbox.checked) checkbox.checked = true;
                   updateSelected();
@@ -468,13 +520,13 @@ document.addEventListener("DOMContentLoaded", function () {
 
         function updateSelected() {
           const selectedCheckboxes = Array.from(
-            departmentDropdown.querySelectorAll(".dept-checkbox:checked")
+            departmentDropdown.querySelectorAll(".dept-checkbox:checked"),
           );
 
           let selected = selectedCheckboxes.map((c) => {
             const deptId = c.value;
             const primaryRadio = departmentDropdown.querySelector(
-              `.dept-primary[value="${deptId}"]`
+              `.dept-primary[value="${deptId}"]`,
             );
             return {
               id: deptId,
@@ -487,7 +539,7 @@ document.addEventListener("DOMContentLoaded", function () {
           const selectedNames = selectedCheckboxes.map((c) => {
             const deptId = c.value;
             const isPrimary = departmentDropdown.querySelector(
-              `.dept-primary[value="${deptId}"]`
+              `.dept-primary[value="${deptId}"]`,
             ).checked;
             return c.dataset.name + (isPrimary ? " ⭐" : "");
           });
@@ -502,7 +554,7 @@ document.addEventListener("DOMContentLoaded", function () {
         }
 
         let modal = new bootstrap.Modal(
-          document.getElementById("editUserModal")
+          document.getElementById("editUserModal"),
         );
         modal.show();
       });
@@ -620,7 +672,7 @@ document.addEventListener("DOMContentLoaded", function () {
       e.preventDefault();
 
       const oldDepartments = JSON.parse(
-        document.getElementById("admin_edit_departments").value || "[]"
+        document.getElementById("admin_edit_departments").value || "[]",
       );
       const oldPrimary = (oldDepartments.find((d) => d.primary) || {}).id;
       const oldPrimaryName = oldPrimary
@@ -631,40 +683,40 @@ document.addEventListener("DOMContentLoaded", function () {
       let formData = new FormData();
       formData.append(
         "id",
-        document.getElementById("admin_edit_user_id").value
+        document.getElementById("admin_edit_user_id").value,
       );
       formData.append(
         "first_name",
-        document.getElementById("admin_edit_first_name").value
+        document.getElementById("admin_edit_first_name").value,
       );
       formData.append(
         "middle_name",
-        document.getElementById("admin_edit_middle_name").value
+        document.getElementById("admin_edit_middle_name").value,
       );
       formData.append(
         "last_name",
-        document.getElementById("admin_edit_last_name").value
+        document.getElementById("admin_edit_last_name").value,
       );
       formData.append(
         "employee_id",
-        document.getElementById("admin_edit_employee_id").value
+        document.getElementById("admin_edit_employee_id").value,
       );
       formData.append(
         "email",
-        document.getElementById("admin_edit_email").value
+        document.getElementById("admin_edit_email").value,
       );
       formData.append("role", document.getElementById("admin_edit_role").value);
 
       // departments
       formData.append(
         "departments",
-        document.getElementById("admin_edit_departments").value
+        document.getElementById("admin_edit_departments").value,
       );
 
       // === PROFILE IMAGE ===
       let fileInput = document.getElementById("admin_edit_profile_image");
       let currentPhoto = document.getElementById(
-        "admin_edit_current_photo"
+        "admin_edit_current_photo",
       ).value;
 
       if (fileInput.files.length > 0) {
@@ -677,21 +729,21 @@ document.addEventListener("DOMContentLoaded", function () {
       formData.append(
         "vacationLeave",
         parseFloat(document.getElementById("admin_edit_vacationLeave").value) ||
-          0
+          0,
       );
       formData.append(
         "sickLeave",
-        parseFloat(document.getElementById("admin_edit_sickLeave").value) || 0
+        parseFloat(document.getElementById("admin_edit_sickLeave").value) || 0,
       );
       formData.append(
         "compLeave",
-        parseFloat(document.getElementById("admin_edit_compLeave").value) || 0
+        parseFloat(document.getElementById("admin_edit_compLeave").value) || 0,
       );
       formData.append(
         "emergencyLeave",
         parseFloat(
-          document.getElementById("admin_edit_emergencyLeave").value
-        ) || 0
+          document.getElementById("admin_edit_emergencyLeave").value,
+        ) || 0,
       );
 
       fetch("../backend/update_user_admin.php", {
@@ -702,7 +754,7 @@ document.addEventListener("DOMContentLoaded", function () {
         .then((data) => {
           if (data.success) {
             const newDepartments = JSON.parse(
-              document.getElementById("admin_edit_departments").value || "[]"
+              document.getElementById("admin_edit_departments").value || "[]",
             );
             const newPrimary = (newDepartments.find((d) => d.primary) || {}).id;
             const newPrimaryName = newPrimary
@@ -722,7 +774,7 @@ document.addEventListener("DOMContentLoaded", function () {
             alert(message);
             loadUsers();
             bootstrap.Modal.getInstance(
-              document.getElementById("editUserModal")
+              document.getElementById("editUserModal"),
             ).hide();
           } else {
             alert("Error: " + (data.message || "Update failed."));
