@@ -18,7 +18,7 @@ let dragMode = "add"; // "add" or "remove"
 //const CODES_WITH_CALLTIME = new Set(["W", "PH", "CB"]);
 const CODES_WITH_CALLTIME = new Set(["W", "RH", "SH", "CB"]);
 
-// TIME FORMAT HELPER FOR CALL TIME DROPDOWN =============================
+// TIME FORMAT HELPER FOR CALL TIME DISPLAY =============================
 
 function formatCallTimeLabel(value) {
   const ct = normalizeCallTime(value);
@@ -30,6 +30,13 @@ function formatCallTimeLabel(value) {
 
   const ampm = hh >= 12 ? "PM" : "AM";
   return `${h}:${String(mm).padStart(2, "0")} ${ampm}`;
+}
+
+function formatTimeForInput(value) {
+  const ct = normalizeCallTime(value);
+  if (!ct) return "";
+  // Return HH:MM format for time input
+  return ct.slice(0, 5);
 }
 
 // END TIME FORMAT HELPER ==============================================
@@ -173,24 +180,17 @@ function getMonthDates(year, month1to12) {
 function setSchedulerCallTimeUI({
   value,
   disabled = false,
-  keepLabel = false,
+  keepValue = false,
 } = {}) {
-  const hidden = document.getElementById("schedulerCallTimeSelect");
-  const btn = document.getElementById("schedulerCallTimeDropdownBtn");
-  if (!hidden || !btn) return;
+  const input = document.getElementById("schedulerCallTimeInput");
+  if (!input) return;
 
-  // If caller passed a value (including ""), update hidden
-  if (value !== undefined) hidden.value = value;
-
-  // Decide what label to show
-  if (!keepLabel) {
-    const current = hidden.value || "";
-    const label = current ? formatCallTimeLabel(current) : "";
-    btn.textContent = label || "Call Time (for W/RH/SH/CB)";
+  // If caller passed a value (including ""), update input
+  if (value !== undefined && !keepValue) {
+    input.value = formatTimeForInput(value);
   }
 
-  btn.disabled = !!disabled;
-  btn.classList.toggle("disabled", !!disabled);
+  input.disabled = !!disabled;
 }
 
 /**
@@ -242,9 +242,9 @@ function setSchedulerCallTimeUI({
 function syncSchedulerCallTimeFromSelection() {
   const key = [...scheduler.selected][0];
 
-  // If nothing selected: don't wipe the user's chosen call time label
+  // If nothing selected: don't wipe the user's chosen call time
   if (!key) {
-    setSchedulerCallTimeUI({ disabled: false, keepLabel: true });
+    setSchedulerCallTimeUI({ disabled: false, keepValue: true });
     return;
   }
 
@@ -257,28 +257,22 @@ function syncSchedulerCallTimeFromSelection() {
   const codeUpper = String(effective?.schedule_code || "").toUpperCase();
   const ct = effective?.call_time || null;
 
-  // ✅ If selected cell is W/PH/CB and has call_time -> show + lock (WORKING VERSION)
-  /*if (CODES_WITH_CALLTIME.has(codeUpper) && ct) {
-    setSchedulerCallTimeUI({ value: ct, disabled: true, keepLabel: false });
-    return;
-  }*/
-
-  // ✅ If selected cell is W/PH/CB and has call_time -> show it but KEEP editable
+  // If selected cell is W/RH/SH/CB and has call_time -> show it and keep editable
   if (CODES_WITH_CALLTIME.has(codeUpper) && ct) {
-    setSchedulerCallTimeUI({ value: ct, disabled: false, keepLabel: false });
+    setSchedulerCallTimeUI({ value: ct, disabled: false, keepValue: false });
     return;
   }
 
-  // ✅ Otherwise:
+  // Otherwise:
   // - If no pending code chosen yet: DO NOT disable (keep current state)
-  // - If pending code is W/PH/CB: enable
+  // - If pending code is W/RH/SH/CB: enable
   // - If pending code is OFF/others: disable
 
   const pendingUpper = String(scheduler.pendingCode || "").toUpperCase();
 
   if (!pendingUpper) {
     // no code selected yet → don't mess with enabled/disabled
-    setSchedulerCallTimeUI({ keepLabel: true });
+    setSchedulerCallTimeUI({ keepValue: true });
     return;
   }
 
@@ -286,7 +280,7 @@ function syncSchedulerCallTimeFromSelection() {
 
   setSchedulerCallTimeUI({
     disabled: !shouldEnable,
-    keepLabel: true,
+    keepValue: true,
   });
 }
 
@@ -650,11 +644,11 @@ function setSelectedCode(code, btn) {
   const codeUpper = String(code).toUpperCase();
 
   if (!CODES_WITH_CALLTIME.has(codeUpper)) {
-    // code doesn't use call time -> disable dropdown but KEEP label (optional)
-    setSchedulerCallTimeUI({ disabled: true, keepLabel: true });
+    // code doesn't use call time -> disable input but keep value
+    setSchedulerCallTimeUI({ disabled: true, keepValue: true });
   } else {
-    // code uses call time -> enable dropdown and KEEP whatever user already chose
-    setSchedulerCallTimeUI({ disabled: false, keepLabel: true });
+    // code uses call time -> enable input and keep whatever user already chose
+    setSchedulerCallTimeUI({ disabled: false, keepValue: true });
     syncSchedulerCallTimeFromSelection();
   }
 }
@@ -706,14 +700,15 @@ function confirmApply() {
   if (!scheduler.pendingCode) return alert("Choose schedule code first.");
   if (scheduler.selected.size === 0) return alert("Select at least one cell.");
 
-  const rawCt = document.getElementById("schedulerCallTimeSelect").value;
+  const input = document.getElementById("schedulerCallTimeInput");
+  const rawCt = input ? input.value : "";
   const ct = normalizeCallTime(rawCt);
   const codeUpper = String(scheduler.pendingCode).toUpperCase();
 
   const msg =
     `Apply ${scheduler.pendingCode}` +
     (CODES_WITH_CALLTIME.has(codeUpper) && ct
-      ? ` with call time ${ct.slice(0, 5)}`
+      ? ` with call time ${formatCallTimeLabel(ct)}`
       : "") +
     ` to ${scheduler.selected.size} cell(s)?`;
 
@@ -724,18 +719,8 @@ function confirmApply() {
 function applyToSelected() {
   const code = scheduler.pendingCode;
 
-  const rawCt = document.getElementById("schedulerCallTimeSelect").value;
-  /*const callTime = code === "W" ? normalizeCallTime(rawCt) : null;
-
-  if (code === "W" && !callTime) {
-    alert("Please select a valid call time (HH:MM) before applying W.");
-    return;
-  }
-
-  scheduler.selected.forEach((key) => {
-    scheduler.toDelete.delete(key);
-    scheduler.dirty[key] = { schedule_code: code, call_time: callTime };
-  });*/
+  const input = document.getElementById("schedulerCallTimeInput");
+  const rawCt = input ? input.value : "";
 
   const codeUpper = String(code).toUpperCase();
   const callTime = CODES_WITH_CALLTIME.has(codeUpper)

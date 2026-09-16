@@ -21,10 +21,12 @@ const departmentCallTimeDefaults = {
   "Nectar Brand": "05:00",
 };
 
-// ============================================
+// ============================================call
 // ========== TIME HELPERS ===================
 // ============================================
 const CALL_TIME_OPTIONS = [
+  { v: "02:00:00", label: "2:00 AM" },
+  { v: "02:30:00", label: "2:30 AM" },
   { v: "04:30:00", label: "4:30 AM" },
   { v: "05:00:00", label: "5:00 AM" },
   { v: "05:30:00", label: "5:30 AM" },
@@ -111,7 +113,28 @@ document.addEventListener("DOMContentLoaded", () => {
     "schedulerCallTimeSelect",
     "Call Time",
   );
+  
+  // Populate call time select with formatted options
+  populateCallTimeSelect();
 });
+
+function populateCallTimeSelect() {
+  const select = document.getElementById("callTimeSelect");
+  if (!select) return;
+  
+  // Clear existing options except the first placeholder
+  while (select.options.length > 1) {
+    select.remove(1);
+  }
+  
+  // Add all predefined options with proper formatting
+  CALL_TIME_OPTIONS.forEach((opt) => {
+    const option = document.createElement("option");
+    option.value = opt.v;
+    option.textContent = opt.label;
+    select.appendChild(option);
+  });
+}
 
 function normalizeCallTime(value) {
   if (!value) return null;
@@ -335,9 +358,28 @@ function ensureCallTimeOptionExists(select, value) {
   if (!exists) {
     const opt = document.createElement("option");
     opt.value = value;
-    opt.textContent = value.slice(0, 5);
+    opt.textContent = formatCallTimeLabel(value);
     select.appendChild(opt);
   }
+}
+
+function formatCallTimeLabel(value) {
+  if (!value) return "--";
+  
+  const normalized = normalizeCallTime(value);
+  if (!normalized) return value;
+  
+  const parts = normalized.split(":");
+  let hh = parseInt(parts[0], 10);
+  const mm = parts[1];
+  
+  if (isNaN(hh)) return value;
+  
+  let h = hh % 12;
+  if (h === 0) h = 12;
+  
+  const ampm = hh >= 12 ? "PM" : "AM";
+  return `${h}:${mm} ${ampm}`;
 }
 
 /*function ensureCallTimeOptionExistsDropdown(menuId, value) {

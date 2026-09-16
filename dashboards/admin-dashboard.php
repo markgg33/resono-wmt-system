@@ -685,27 +685,7 @@ include "../modals/wmt-success-modal.php";
                             <div class="call-time-dropdown">
                                 <select id="callTimeSelect" class="form-select w-auto">
                                     <option value="" class="text-center">-- --</option>
-                                    <option value="04:30:00">4:30 AM</option>
-                                    <option value="05:00:00">5:00 AM</option>
-                                    <option value="05:30:00">5:30 AM</option>
-                                    <option value="06:00:00">6:00 AM</option>
-                                    <option value="06:15:00">6:15 AM</option>
-                                    <option value="06:30:00">6:30 AM</option>
-                                    <option value="06:45:00">6:45 AM</option>
-                                    <option value="07:00:00">7:00 AM</option>
-                                    <option value="07:30:00">7:30 AM</option>
-                                    <option value="08:00:00">8:00 AM</option>
-                                    <option value="08:30:00">8:30 AM</option>
-                                    <option value="09:00:00">9:00 AM</option>
-                                    <option value="09:30:00">9:30 AM</option>
-                                    <option value="10:00:00">10:00 AM</option>
-                                    <option value="10:30:00">10:30 AM</option>
-                                    <option value="11:00:00">11:00 AM</option>
-                                    <option value="11:30:00">11:30 AM</option>
-                                    <option value="12:00:00">12:00 PM</option>
-                                    <option value="12:30:00">12:30 PM</option>
-                                    <option value="13:00:00">1:00 PM</option>
-                                    <option value="14:00:00">2:00 PM</option>
+                                    <!-- Options will be populated by JavaScript -->
                                     <option value="15:00:00">3:00 PM</option>
                                     <option value="16:00:00">4:00 PM</option>
                                     <option value="17:00:00">5:00 PM</option>
@@ -2053,28 +2033,15 @@ include "../modals/wmt-success-modal.php";
                             </select>
                         </div--->
 
-                        <div class="dropdown">
-                            <label class="form-label mb-1 d-block"></label>
-
-                            <button
-                                class="btn btn-outline-secondary dropdown-toggle"
-                                type="button"
-                                id="schedulerCallTimeDropdownBtn"
-                                data-bs-toggle="dropdown"
-                                aria-expanded="false">
-                                Call Time
-                            </button>
-
-                            <ul
-                                id="schedulerCallTimeMenu"
-                                class="dropdown-menu"
-                                aria-labelledby="schedulerCallTimeDropdownBtn"
-                                style="max-height: 220px; overflow-y: auto;">
-                                <!-- JS will fill <li><button class="dropdown-item"...> -->
-                            </ul>
-
-                            <!-- hidden field to store the selected value -->
-                            <input type="hidden" id="schedulerCallTimeSelect" value="">
+                        <div>
+                            <label class="form-label mb-1" for="schedulerCallTimeInput">Call Time</label>
+                            <input 
+                                type="time" 
+                                id="schedulerCallTimeInput" 
+                                class="form-control w-auto" 
+                                style="min-width: 150px;"
+                                step="900"
+                                placeholder="Select time">
                         </div>
 
                         <div class="ms-auto d-flex gap-2">
