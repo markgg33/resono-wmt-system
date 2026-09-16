@@ -76,7 +76,7 @@
                         <!-- RIGHT SIDE : IMAGE -->
                         <div class="col-xl-7 d-flex align-items-center justify-content-center">
                             <img
-                                src="../assets/Resono-Values.jpg"
+                                src="../assets/Updated-Resono-Values.png"
                                 class="img-fluid rounded shadow-lg"
                                 style="max-height: 1400px; object-fit: cover;"
                                 alt="Values Image">
