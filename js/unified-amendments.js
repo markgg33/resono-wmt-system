@@ -572,14 +572,24 @@ function renderRequests(requests, currentUserId, currentRole) {
           ? '<span class="badge bg-success">Approved</span>'
           : '<span class="badge bg-danger">Rejected</span>';
 
-    // ✅ Only show "Edit" if current user owns the request and it's pending
+    // ✅ Determine if user can edit this request
+    let canEdit = false;
+    if (r.status === "Pending") {
+      // User can edit their own pending requests
+      if (parseInt(r.requester_id) === currentUserId) {
+        canEdit = true;
+      }
+      // Higher roles can edit ANY pending request
+      else if (["admin", "hr", "executive", "supervisor"].includes(currentRole)) {
+        canEdit = true;
+      }
+    }
+
     const actions = `
       <div class="d-flex gap-1">
-        <button class="btn btn-sm btn-success" onclick="openAmendmentModal(${
-          r.id
-        })">View</button>
+        <button class="btn btn-sm btn-success" onclick="openAmendmentModal(${r.id})">View</button>
         ${
-          r.status === "Pending" && parseInt(r.requester_id) === currentUserId
+          canEdit
             ? `<button class="btn btn-sm btn-primary admin-edit-btn" data-id="${r.id}">Edit</button>`
             : ""
         }
@@ -950,11 +960,22 @@ $(document).on("click", ".admin-edit-btn", function () {
       const req = data.requests.find((r) => r.id == id);
       if (!req) return alert("Request not found.");
 
+      console.log("📝 Editing request:", req); // Debug log
+
       // ============================
       // ✅ Required hidden values
       // ============================
       $("#adminEditRequestId").val(req.id);
-      $("#adminEditField").val(req.field || ""); // some backends require this field
+
+      // ============================
+      // ✅ Display requester and current recipient info
+      // ============================
+      $("#adminEditRequesterName").text(req.requester_name || "Unknown");
+      $("#adminEditCurrentRecipient").text(
+        req.recipient_name 
+          ? `${req.recipient_name} (${req.recipient_role || 'N/A'})`
+          : "Not assigned"
+      );
 
       // ============================
       // ✅ Old values (both hidden + readonly display)
@@ -970,46 +991,51 @@ $(document).on("click", ".admin-edit-btn", function () {
       $("#adminEditOldEndTime").val(formatTo24Hour(req.old_end_time) || "--");
 
       // ============================
-      // ✅ New values
+      // ✅ Parse new values from new_value field
       // ============================
       let newDate = "";
       let newStartTime = "";
       let newEndTime = "";
 
       if (req.new_value) {
-        // Expected format: "YYYY-MM-DD HH:MM|HH:MM" or variations
-        const parts = req.new_value.split(" ");
-        if (parts.length === 2) {
-          newDate = parts[0];
-          newStartTime = parts[1];
-        } else if (parts.length === 3) {
-          newDate = parts[0];
-          newStartTime = parts[1];
-          newEndTime = parts[2];
-        } else if (req.new_start_time) {
-          // fallback for split fields
-          newDate = req.new_date || "";
-          newStartTime = req.new_start_time || "";
-          newEndTime = req.new_end_time || "";
+        const trimmedValue = req.new_value.trim();
+        
+        // Format: "YYYY-MM-DD HH:MM" or "HH:MM"
+        if (trimmedValue.includes(" ")) {
+          const parts = trimmedValue.split(" ");
+          newDate = parts[0]; // YYYY-MM-DD
+          newStartTime = parts[1]; // HH:MM
+        } else if (/^\d{1,2}:\d{2}/.test(trimmedValue)) {
+          // Just time
+          newStartTime = trimmedValue;
         }
       }
+
+      // Fallback to individual fields if available
+      if (!newDate && req.new_date) newDate = req.new_date;
+      if (!newStartTime && req.new_start_time) newStartTime = req.new_start_time;
+      if (!newEndTime && req.new_end_time) newEndTime = req.new_end_time;
 
       $("#adminEditNewDate").val(newDate);
       $("#adminEditNewStartTime").val(newStartTime);
       $("#adminEditNewEndTime").val(newEndTime);
 
       // ============================
-      // ✅ Reason + Recipient
+      // ✅ Reason
       // ============================
       $("#adminEditReason").val(req.reason || "");
-      loadAdminRecipients("adminEditRecipientSelect", req.recipient_id);
 
       // ============================
-      // ✅ Show modal
+      // ✅ Load recipients THEN set selected value
       // ============================
-      new bootstrap.Modal(
-        document.getElementById("adminEditAmendmentModal"),
-      ).show();
+      loadAdminRecipients("adminEditRecipientSelect", req.recipient_id, function() {
+        // ============================
+        // ✅ Show modal after recipients loaded
+        // ============================
+        new bootstrap.Modal(
+          document.getElementById("adminEditAmendmentModal"),
+        ).show();
+      });
     },
   );
 });
@@ -1049,19 +1075,36 @@ $("#adminEditAmendmentForm").on("submit", function (e) {
   });
 });
 
-function loadAdminRecipients(selectId, selectedId = null) {
+function loadAdminRecipients(selectId, selectedId = null, callback = null) {
   $.getJSON("../backend/dtr-requests/get_recipients.php", function (data) {
     const select = $(`#${selectId}`);
     select.empty().append('<option value="">-- Select Recipient --</option>');
+    
     if (data.status === "success" && Array.isArray(data.recipients)) {
       data.recipients.forEach((r) =>
         select.append(
           `<option value="${r.id}">${r.username} (${r.role})</option>`,
         ),
       );
-      if (selectedId) select.val(selectedId);
+      
+      // ✅ Set selected value AFTER options are populated
+      if (selectedId) {
+        select.val(selectedId);
+        console.log(`✅ Set recipient to: ${selectedId}, current value: ${select.val()}`);
+      }
     } else {
       select.append('<option value="">No recipients available</option>');
+    }
+    
+    // ✅ Execute callback after recipients are loaded
+    if (callback && typeof callback === 'function') {
+      callback();
+    }
+  }).fail(function() {
+    const select = $(`#${selectId}`);
+    select.empty().append('<option value="">Error loading recipients</option>');
+    if (callback && typeof callback === 'function') {
+      callback();
     }
   });
 }

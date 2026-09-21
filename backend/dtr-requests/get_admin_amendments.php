@@ -108,7 +108,7 @@ echo json_encode([
   ]
 ]);*/
 
-//WITH TASK_LOGS_ARCHIVE LOGIC
+//WITH TASK_LOGS_ARCHIVE LOGIC + FIXED PERMISSION LOGIC
 session_start();
 require '../connection_db.php';
 header('Content-Type: application/json');
@@ -128,8 +128,36 @@ $offset = ($page - 1) * $limit;
 
 // 🧩 Role-based filter
 $whereClause = "WHERE da.status = 'Pending'";
-if ($userRole !== 'hr') {
-    $whereClause .= " AND (da.recipient_id = " . intval($userId) . " OR da.user_id = " . intval($userId) . ")";
+
+// ✅ Admin, HR, Executive can see ALL requests
+if (in_array($userRole, ['admin', 'hr', 'executive'])) {
+    // No additional filters - they see everything
+}
+// ✅ Supervisor can see requests from their department users
+elseif ($userRole === 'supervisor') {
+    // Get supervisor's department(s)
+    $deptQuery = $conn->prepare("SELECT department_id FROM user_departments WHERE user_id = ?");
+    $deptQuery->bind_param("i", $userId);
+    $deptQuery->execute();
+    $deptResult = $deptQuery->get_result();
+    
+    $supervisorDepts = [];
+    while ($d = $deptResult->fetch_assoc()) {
+        $supervisorDepts[] = (int)$d['department_id'];
+    }
+    $deptQuery->close();
+    
+    if (!empty($supervisorDepts)) {
+        $deptList = implode(",", $supervisorDepts);
+        // Supervisor sees: their own requests OR requests from users in their department(s)
+        $whereClause .= " AND (da.user_id = " . intval($userId) . " 
+                         OR da.user_id IN (
+                             SELECT user_id FROM user_departments WHERE department_id IN ($deptList)
+                         ))";
+    } else {
+        // Supervisor with no departments → only see their own requests
+        $whereClause .= " AND da.user_id = " . intval($userId);
+    }
 }
 
 // 🧮 Count total for pagination

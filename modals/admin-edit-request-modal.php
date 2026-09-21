@@ -99,6 +99,18 @@
                     <input type="hidden" id="adminEditOldEndTimeHidden" name="old_end_time">
                     <input type="hidden" id="adminEditOldDateHidden" name="old_date">
 
+                    <!-- REQUEST INFO -->
+                    <div class="alert alert-info mb-3">
+                        <div class="row">
+                            <div class="col-md-6">
+                                <strong>Requester:</strong> <span id="adminEditRequesterName">-</span>
+                            </div>
+                            <div class="col-md-6">
+                                <strong>Currently Sent To:</strong> <span id="adminEditCurrentRecipient">-</span>
+                            </div>
+                        </div>
+                    </div>
+
                     <!-- OLD VALUES -->
                     <div class="row mb-3">
                         <div class="col">
