@@ -12,8 +12,8 @@ document.addEventListener("DOMContentLoaded", function () {
     currentDepartment = departmentId;
     currentPage = page;
 
-    let url = "../backend/get_all_users.php";
-    if (departmentId) url += `?department_id=${departmentId}`;
+    let url = "../backend/get_all_users.php?include_inactive=1";
+    if (departmentId) url += `&department_id=${departmentId}`;
 
     fetch(url)
       .then((res) => res.json())

@@ -96,6 +96,13 @@ if (isset($_GET['department_ids'])) {
 $departmentIds = array_unique($departmentIds);
 
 // -------------------------------------------------
+// 🔹 Get status filter (for user management vs selection)
+// -------------------------------------------------
+// By default, only show active users (for dropdowns, selections, etc.)
+// Pass include_inactive=1 to show all users (for user management page)
+$includeInactive = isset($_GET['include_inactive']) && $_GET['include_inactive'] == '1';
+
+// -------------------------------------------------
 // 🔹 Base SQL (support legacy u.department_id and new user_departments mapping)
 // -------------------------------------------------
 $sql = "
@@ -118,16 +125,26 @@ $sql = "
 ";
 
 // -------------------------------------------------
-// 🔹 Add WHERE if filtering by department(s)
+// 🔹 Add WHERE if filtering by department(s) or status
 // -------------------------------------------------
 $params = [];
 $types = '';
+$whereConditions = [];
 
 if (!empty($departmentIds)) {
     $placeholders = implode(',', array_fill(0, count($departmentIds), '?'));
-    $sql .= " WHERE COALESCE(d.id, d2.id) IN ($placeholders)";
+    $whereConditions[] = "COALESCE(d.id, d2.id) IN ($placeholders)";
     $types = str_repeat('i', count($departmentIds));
     $params = $departmentIds;
+}
+
+// Exclude inactive users unless explicitly requested
+if (!$includeInactive) {
+    $whereConditions[] = "u.status = 'active'";
+}
+
+if (!empty($whereConditions)) {
+    $sql .= " WHERE " . implode(' AND ', $whereConditions);
 }
 
 // -------------------------------------------------
