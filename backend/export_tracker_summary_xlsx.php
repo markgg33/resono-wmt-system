@@ -46,7 +46,7 @@ if (isset($_GET['start'], $_GET['end']) && $canSearchOthers) {
 }
 
 // Get user info
-$stmt = $conn->prepare("SELECT first_name, middle_name, last_name FROM users WHERE id=? LIMIT 1");
+$stmt = $conn->prepare("SELECT first_name, middle_name, last_name FROM users WHERE id=? AND status='active' LIMIT 1");
 $stmt->bind_param("i", $userId);
 $stmt->execute();
 $row = $stmt->get_result()->fetch_assoc();

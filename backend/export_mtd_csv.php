@@ -34,7 +34,7 @@ if (!empty($_GET['month'])) {
 }
 
 // --- User info ---
-$stmt = $conn->prepare("SELECT first_name,middle_name,last_name FROM users WHERE id=? LIMIT 1");
+$stmt = $conn->prepare("SELECT first_name,middle_name,last_name FROM users WHERE id=? AND status='active' LIMIT 1");
 $stmt->bind_param("i", $userId);
 $stmt->execute();
 $row = $stmt->get_result()->fetch_assoc();
@@ -192,7 +192,7 @@ if (!empty($_GET['month'])) {
 }
 
 // --- User info ---
-$stmt = $conn->prepare("SELECT first_name,middle_name,last_name FROM users WHERE id=? LIMIT 1");
+$stmt = $conn->prepare("SELECT first_name,middle_name,last_name FROM users WHERE id=? AND status='active' LIMIT 1");
 $stmt->bind_param("i", $userId);
 $stmt->execute();
 $row = $stmt->get_result()->fetch_assoc();

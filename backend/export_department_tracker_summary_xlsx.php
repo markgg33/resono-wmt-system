@@ -40,14 +40,14 @@ if (isset($_GET['start'], $_GET['end']) && $canSearchOthers) {
 // Build users list for this department
 $users = [];
 if ($departmentParam === 'all') {
-    $q = $conn->query("SELECT id, first_name, middle_name, last_name FROM users ORDER BY last_name, first_name");
+    $q = $conn->query("SELECT id, first_name, middle_name, last_name FROM users WHERE status = 'active' ORDER BY last_name, first_name");
 } else {
     $deptId = (int)$departmentParam;
     $stmtUsers = $conn->prepare("
     SELECT DISTINCT u.id, u.first_name, u.middle_name, u.last_name
     FROM users u
     JOIN user_departments ud ON ud.user_id = u.id
-    WHERE ud.department_id = ?
+    WHERE ud.department_id = ? AND u.status = 'active'
     ORDER BY u.last_name, u.first_name
 ");
     $stmtUsers->bind_param("i", $deptId);

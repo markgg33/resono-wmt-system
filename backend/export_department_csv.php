@@ -262,7 +262,7 @@ if ($isAll) {
     SELECT u.id, u.first_name, u.middle_name, u.last_name
     FROM users u
     JOIN user_departments ud ON u.id = ud.user_id
-    WHERE ud.is_primary = 1
+    WHERE ud.is_primary = 1 AND u.status = 'active'
     ");
     $ustmt->execute();
 } else {
@@ -270,7 +270,7 @@ if ($isAll) {
     SELECT u.id, u.first_name, u.middle_name, u.last_name
     FROM users u
     JOIN user_departments ud ON u.id = ud.user_id
-    WHERE ud.department_id = ? AND ud.is_primary = 1
+    WHERE ud.department_id = ? AND ud.is_primary = 1 AND u.status = 'active'
     ");
     $ustmt->bind_param("i", $deptId);
     $ustmt->execute();
