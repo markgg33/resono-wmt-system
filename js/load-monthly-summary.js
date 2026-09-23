@@ -690,7 +690,7 @@ if (exportBtn) {
           .slice(0, 10)
           .map(
             (d) =>
-              `- ${d.name}: OT ${d.pending_ot}, DTR ${d.pending_dtr}, Leave ${d.pending_leave}`,
+              `- ${d.name}: OT ${d.pending_ot}, DTR ${d.pending_dtr}, Task Ins ${d.pending_task_insertion || 0}, Leave ${d.pending_leave}`,
           )
           .join("\n");
 
@@ -699,6 +699,7 @@ if (exportBtn) {
 Totals:
 • OT Pending: ${s.pending_ot || 0}
 • DTR Amendments Pending: ${s.pending_dtr || 0}
+• Task Insertions Pending: ${s.pending_task_insertion || 0}
 • Leave Pending: ${s.pending_leave || 0}
 • Employees affected: ${s.affected_employees || 0}
 
