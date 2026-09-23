@@ -357,12 +357,103 @@ try {
     $syncStmt->close();
     $clearStmt->close();
 
+    // --------------------------------------------
+    // 3) RESTORE LEAVE CREDITS FOR RH TAGS
+    // --------------------------------------------
+    // When RH is tagged on a date with an approved leave,
+    // restore the credits IF user is below maximum cap
+    // --------------------------------------------
+    
+    $credits_restored = 0;
+    
+    // ✅ Only process RH changes (not deletes)
+    $rhChanges = array_filter($changes, function($c) {
+        return strtoupper(trim($c['schedule_code'] ?? '')) === 'RH';
+    });
+    
+    if (count($rhChanges) > 0) {
+        
+        // Column mapping for leave types
+        $columnMap = [
+            'Vacation Leave'      => 'vacation_leave',
+            'Sick Leave'          => 'sick_leave',
+            'Emergency Leave'     => 'emergency_leave',
+            'Compassionate Leave' => 'compassionate_leave'
+        ];
+        
+        foreach ($rhChanges as $rhChange) {
+            $user_id = (int)$rhChange['user_id'];
+            $work_date = $rhChange['work_date'];
+            
+            // Find approved leaves for this user and date
+            $leaveCheckSql = "
+                SELECT 
+                    lr.id AS leave_request_id,
+                    lr.user_id,
+                    lrd.leave_type,
+                    lrd.availment
+                FROM leave_requests lr
+                JOIN leave_request_dates lrd ON lrd.leave_request_id = lr.id
+                WHERE lr.user_id = ?
+                  AND lrd.leave_date = ?
+                  AND lr.status = 'Approved'
+                  AND lr.leave_payment_status = 'Paid'
+            ";
+            
+            $leaveCheckStmt = $conn->prepare($leaveCheckSql);
+            if (!$leaveCheckStmt) {
+                throw new Exception("Prepare leave check failed: " . $conn->error);
+            }
+            
+            $leaveCheckStmt->bind_param("is", $user_id, $work_date);
+            $leaveCheckStmt->execute();
+            $leaveResult = $leaveCheckStmt->get_result();
+            
+            while ($leaveRow = $leaveResult->fetch_assoc()) {
+                
+                $leaveType = $leaveRow['leave_type'];
+                $availment = (float)$leaveRow['availment'];
+                
+                // Map leave type to DB column
+                $field = $columnMap[$leaveType] ?? null;
+                if (!$field) {
+                    continue; // Unknown leave type, skip
+                }
+                
+                // ✅ RESTORE CREDIT (no cap check - restore what was deducted)
+                // If credit becomes negative after deduction, this brings it back
+                // User table allows DECIMAL(5,2) so negative values are possible
+                $restoreSql = "UPDATE users SET $field = $field + ? WHERE id = ?";
+                $restoreStmt = $conn->prepare($restoreSql);
+                
+                if (!$restoreStmt) {
+                    throw new Exception("Prepare restore credit failed: " . $conn->error);
+                }
+                
+                $restoreStmt->bind_param("di", $availment, $user_id);
+                
+                if (!$restoreStmt->execute()) {
+                    throw new Exception("Restore credit failed: " . $restoreStmt->error);
+                }
+                
+                if ($restoreStmt->affected_rows > 0) {
+                    $credits_restored++;
+                }
+                
+                $restoreStmt->close();
+            }
+            
+            $leaveCheckStmt->close();
+        }
+    }
+
     $conn->commit();
     echo json_encode([
         "success" => true,
         "saved" => $saved,
         "deleted" => $deleted,
-        "synced_logs_rows" => $synced_logs_rows
+        "synced_logs_rows" => $synced_logs_rows,
+        "credits_restored" => $credits_restored
     ]);
 } catch (Exception $e) {
     $conn->rollback();
