@@ -72,6 +72,8 @@ $stmt = $conn->prepare("
     SELECT 
         tir.request_uid,
         tir.user_id AS requester_id,
+        tir.work_mode_id,
+        tir.task_description_id,
         CONCAT(
             u.first_name, ' ',
             IF(u.middle_name IS NOT NULL AND u.middle_name != '', CONCAT(LEFT(u.middle_name, 1), '. '), ''),
@@ -140,6 +142,45 @@ if (in_array($role, ['admin', 'executive', 'hr'])) {
 }
 
 $request['can_approve'] = $isAllowedToApprove;
+
+// ====================================================
+//  CHECK EDIT PERMISSIONS
+// ====================================================
+$canEdit = false;
+
+// Only pending requests can be edited
+if ($request['status'] === 'Pending') {
+    if (in_array($role, ['admin', 'executive', 'hr'])) {
+        // Admin/HR/Executive can edit any pending request
+        $canEdit = true;
+    } elseif ($role === 'supervisor') {
+        // Supervisor can edit any pending request from their department(s)
+        $deptCheck = $conn->prepare("
+            SELECT 1 
+            FROM user_departments ud
+            WHERE ud.user_id = ?
+            AND ud.department_id IN (
+                SELECT department_id FROM user_departments WHERE user_id = ?
+            )
+            LIMIT 1
+        ");
+        $deptCheck->bind_param("ii", $request['requester_id'], $user_id);
+        $deptCheck->execute();
+        $dResult = $deptCheck->get_result();
+        
+        if ($dResult->num_rows > 0) {
+            $canEdit = true;
+        }
+        $deptCheck->close();
+    } elseif ($role === 'user') {
+        // Users can only edit their own pending requests
+        if ($user_id == $request['requester_id']) {
+            $canEdit = true;
+        }
+    }
+}
+
+$request['can_edit'] = $canEdit;
 
 // ====================================================
 //  FINAL CLEAN JSON OUTPUT
