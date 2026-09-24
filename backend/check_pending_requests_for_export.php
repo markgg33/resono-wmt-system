@@ -177,7 +177,28 @@ $stmt->close();
 
 
 /* =========================================================
-   3) ✅ Pending Leave (leave_requests.status = 'Pending')
+   3) ✅ Pending Task Insertions (task_insertion_requests.status = 'Pending')
+   date BETWEEN start/end
+========================================================= */
+$sqlTaskIns = "
+  SELECT user_id, COUNT(*) AS cnt
+  FROM task_insertion_requests
+  WHERE status = 'Pending'
+    AND date BETWEEN ? AND ?
+    AND user_id IN ($placeholders)
+  GROUP BY user_id
+";
+$stmt = $conn->prepare($sqlTaskIns);
+$stmt->bind_param("ss" . $types, $startDate, $endDate, ...$userIds);
+$stmt->execute();
+$res = $stmt->get_result();
+$pendingTaskIns = [];
+while ($r = $res->fetch_assoc()) $pendingTaskIns[(int)$r['user_id']] = (int)$r['cnt'];
+$stmt->close();
+
+
+/* =========================================================
+   4) ✅ Pending Leave (leave_requests.status = 'Pending')
    Overlap rule: start_date <= end AND end_date >= start
 ========================================================= */
 $sqlLeave = "
@@ -203,30 +224,34 @@ $stmt->close();
 $details = [];
 $totOT = 0;
 $totDTR = 0;
+$totTaskIns = 0;
 $totLeave = 0;
 
 foreach ($targetUsers as $u) {
     $uid = (int)$u['id'];
     $ot  = $pendingOT[$uid] ?? 0;
     $dtr = $pendingDTR[$uid] ?? 0;
+    $tins = $pendingTaskIns[$uid] ?? 0;
     $lv  = $pendingLeave[$uid] ?? 0;
 
-    if ($ot || $dtr || $lv) {
+    if ($ot || $dtr || $tins || $lv) {
         $details[] = [
             "user_id" => $uid,
             "name" => $u['name'],
             "pending_ot" => $ot,
             "pending_dtr" => $dtr,
+            "pending_task_insertion" => $tins,
             "pending_leave" => $lv
         ];
     }
 
     $totOT += $ot;
     $totDTR += $dtr;
+    $totTaskIns += $tins;
     $totLeave += $lv;
 }
 
-$hasPending = ($totOT + $totDTR + $totLeave) > 0;
+$hasPending = ($totOT + $totDTR + $totTaskIns + $totLeave) > 0;
 
 echo json_encode([
     "status" => "success",
@@ -234,6 +259,7 @@ echo json_encode([
     "summary" => [
         "pending_ot" => $totOT,
         "pending_dtr" => $totDTR,
+        "pending_task_insertion" => $totTaskIns,
         "pending_leave" => $totLeave,
         "affected_employees" => count($details)
     ],
