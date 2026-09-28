@@ -923,6 +923,7 @@ $loggedInUserRole = $_SESSION['role'];
 <?php include "../modals/commendation-modals/commend-notif-modal.php"; ?>
 <?php include "../modals/commendation-modals/view-commend-modal.php"; ?>
 <?php include "../modals/commendation-modals/view-commend-list-modal.php"; ?>
+<?php include '../modals/edit-task-insertion-modal.php'; ?>
 
 <!---JS LINKS HERE--->
 <script src="../js/announcements.js"></script>

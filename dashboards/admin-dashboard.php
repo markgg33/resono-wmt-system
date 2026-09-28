@@ -2035,10 +2035,10 @@ include "../modals/wmt-success-modal.php";
 
                         <div>
                             <label class="form-label mb-1" for="schedulerCallTimeInput">Call Time</label>
-                            <input 
-                                type="time" 
-                                id="schedulerCallTimeInput" 
-                                class="form-control w-auto" 
+                            <input
+                                type="time"
+                                id="schedulerCallTimeInput"
+                                class="form-control w-auto"
                                 style="min-width: 150px;"
                                 step="900"
                                 placeholder="Select time">
@@ -2168,6 +2168,7 @@ include "../modals/wmt-success-modal.php";
     <?php include "../modals/commendation-modals/view-commend-modal.php"; ?>
     <?php include "../modals/commendation-modals/commend-notif-modal.php"; ?>
     <?php include "../modals/commendation-modals/view-commend-list-modal.php"; ?>
+    <?php include '../modals/edit-task-insertion-modal.php'; ?>
 
     <!---JS LINKS HERE--->
     <!---script src="../js/admin-amendments-archive.js"></script--->
