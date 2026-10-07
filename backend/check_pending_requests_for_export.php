@@ -29,57 +29,125 @@ $startDate = date('Y-m-d', strtotime($start));
 $endDate   = date('Y-m-d', strtotime($end));
 
 /**
- * ✅ Build target users list
- * Assumes users table: users(id, first_name, last_name, department_id)
- * If your department column differs, change "department_id" here.
+ * =========================================================
+ * Build target users list
+ * =========================================================
+ *
+ * user_id = specific user
+ * department = specific department ID
+ * department = "all" = all departments
+ * department empty/null = all departments
  */
+
 $targetUsers = [];
 
 if ($userId) {
+
+    // =====================================================
+    // SPECIFIC USER
+    // =====================================================
+
     $uid = (int)$userId;
-    $stmt = $conn->prepare("SELECT id, CONCAT(first_name,' ',last_name) AS name FROM users WHERE id=? LIMIT 1");
+
+    $stmt = $conn->prepare("
+        SELECT
+            id,
+            CONCAT(first_name, ' ', last_name) AS name
+        FROM users
+        WHERE id = ?
+          AND status = 'active'
+        LIMIT 1
+    ");
+
     $stmt->bind_param("i", $uid);
     $stmt->execute();
+
     $row = $stmt->get_result()->fetch_assoc();
+
     $stmt->close();
 
     if (!$row) {
-        echo json_encode(["status" => "error", "message" => "User not found"]);
+        echo json_encode([
+            "status" => "error",
+            "message" => "User not found or inactive"
+        ]);
         exit;
     }
-    $targetUsers[] = ["id" => (int)$row['id'], "name" => $row['name']];
+
+    $targetUsers[] = [
+        "id" => (int)$row['id'],
+        "name" => $row['name']
+    ];
 } else {
-    if ($dept && $dept !== 'all' && $dept !== '') {
+
+    // =====================================================
+    // SPECIFIC DEPARTMENT
+    // =====================================================
+
+    if ($dept !== null && $dept !== '' && $dept !== 'all') {
+
         $deptId = (int)$dept;
 
-        // ✅ use user_departments mapping (multi-dept support)
         $stmt = $conn->prepare("
-            SELECT DISTINCT u.id, CONCAT(u.first_name,' ',u.last_name) AS name
+            SELECT DISTINCT
+                u.id,
+                CONCAT(u.first_name, ' ', u.last_name) AS name
             FROM users u
-            INNER JOIN user_departments ud ON ud.user_id = u.id
+            INNER JOIN user_departments ud
+                ON ud.user_id = u.id
             WHERE ud.department_id = ?
               AND u.status = 'active'
+            ORDER BY u.last_name, u.first_name
         ");
+
         $stmt->bind_param("i", $deptId);
         $stmt->execute();
+
         $res = $stmt->get_result();
+
         while ($r = $res->fetch_assoc()) {
-            $targetUsers[] = ["id" => (int)$r['id'], "name" => $r['name']];
+            $targetUsers[] = [
+                "id" => (int)$r['id'],
+                "name" => $r['name']
+            ];
         }
+
         $stmt->close();
     } else {
-        // all employees
-        $res = $conn->query("
-            SELECT id, CONCAT(first_name,' ',last_name) AS name
-            FROM users
-            WHERE status = 'active'
-        ");
+
+        // =================================================
+        // ALL DEPARTMENTS
+        // =================================================
+        //
+        // "All Departments" means EVERY active user.
+        //
+        // Do NOT join user_departments here because users
+        // without a department mapping must still be included.
+        //
+
+        $stmt = $conn->prepare("
+        SELECT
+            id,
+            CONCAT(first_name, ' ', last_name) AS name
+        FROM users
+        WHERE status = 'active'
+        ORDER BY last_name, first_name
+    ");
+
+        $stmt->execute();
+
+        $res = $stmt->get_result();
+
         while ($r = $res->fetch_assoc()) {
-            $targetUsers[] = ["id" => (int)$r['id'], "name" => $r['name']];
+            $targetUsers[] = [
+                "id" => (int)$r['id'],
+                "name" => $r['name']
+            ];
         }
+
+        $stmt->close();
     }
 }
-
 
 if (count($targetUsers) === 0) {
     echo json_encode(["status" => "success", "has_pending" => false, "summary" => [], "details" => []]);
