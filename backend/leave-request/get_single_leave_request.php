@@ -77,10 +77,10 @@ $leave = $res->fetch_assoc();
 $stmt->close();
 
 /* -----------------------------------------
-   LOAD CHILD DATES
+   LOAD CHILD DATES (ADDED ID & STATUS)
 ------------------------------------------ */
 $dateStmt = $conn->prepare("
-   SELECT leave_date, availment, leave_type
+   SELECT id, leave_date, availment, leave_type, status
     FROM leave_request_dates
     WHERE leave_request_id = ?
     ORDER BY leave_date ASC
@@ -117,11 +117,16 @@ while ($d = $dateRes->fetch_assoc()) {
     };
 
     $items[] = [
-        "leave_date" => $d['leave_date'],
+        /*"leave_date" => $d['leave_date'],
         "availment"  => floatval($d['availment']),
         // Normalized type for TOIL
         //"leave_type" => strtolower(str_replace(" Leave", "", $d['leave_type']))
-        "leave_type" => $type
+        "leave_type" => $type*/
+        "id"         => (int)$d['id'],
+        "leave_date" => $d['leave_date'],
+        "availment"  => floatval($d['availment']),
+        "leave_type" => $type,
+        "status"     => $d['status']
     ];
 }
 
@@ -262,6 +267,11 @@ if ($user_role === 'supervisor') {
         $permissions['can_edit']   = true;
         $permissions['can_cancel'] = true;
         //$permissions['can_delete'] = true;
+    }
+
+    if ($isApproved) {
+        $permissions['can_cancel'] = true;
+        $permissions['can_revert'] = true;
     }
 
     // allow delete for others (based on your rule)

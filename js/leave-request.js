@@ -6,6 +6,17 @@ let CURRENT_LEAVE_PAGE = 1;
 
 let CURRENT_VIEW_LEAVE_ID = null;
 
+function closeViewLeaveRequestModal() {
+  const modalElement = document.getElementById("viewLeaveRequestModal");
+  if (!modalElement) return;
+
+  const modalInstance =
+    bootstrap.Modal.getInstance(modalElement) ||
+    bootstrap.Modal.getOrCreateInstance(modalElement);
+
+  modalInstance.hide();
+}
+
 document.addEventListener("DOMContentLoaded", function () {
   loadLeaveCards();
   filterLeaveRequests(); // ★ IMPORTANT: load table on page load
@@ -62,7 +73,7 @@ function isPreviewable(url) {
    SET FIELD INPUTS DEFAULT
 -------------------------------- */
 
-function setViewFormDisabled(disabled = true) {
+/*function setViewFormDisabled(disabled = true) {
   document
     .querySelectorAll(
       "#viewLeaveRequestModal input, #viewLeaveRequestModal select, #viewLeaveRequestModal textarea",
@@ -70,6 +81,64 @@ function setViewFormDisabled(disabled = true) {
     .forEach((el) => {
       el.disabled = disabled;
     });
+}*/
+
+function setViewFormDisabled(disabled = true) {
+  document
+    .querySelectorAll("#viewLeaveEntryContainer .leave-entry")
+    .forEach((row) => {
+      const status = row.dataset.leaveStatus || "Pending";
+      const isProcessed = status !== "Pending";
+
+      // Lock every field in Approved or Rejected rows.
+      row.querySelectorAll("input, select, textarea").forEach((el) => {
+        if (el.classList.contains("leave-entry-checkbox")) {
+          // Approved stays checked; processed entries cannot be selected.
+          el.disabled = disabled || isProcessed;
+        } else {
+          el.disabled = disabled || isProcessed;
+        }
+      });
+
+      // Optional visual indication for processed rows.
+      row.classList.toggle("leave-entry-locked", isProcessed);
+    });
+
+  // Keep the other fields in the modal governed by normal edit permissions.
+  document
+    .querySelectorAll(
+      "#viewLeaveRequestModal > input, " +
+        "#viewLeaveRequestModal > select, " +
+        "#viewLeaveRequestModal > textarea, " +
+        "#viewLeaveRequestModal .modal-body > input, " +
+        "#viewLeaveRequestModal .modal-body > select, " +
+        "#viewLeaveRequestModal .modal-body > textarea",
+    )
+    .forEach((el) => {
+      el.disabled = disabled;
+    });
+}
+
+/* -------------------------------
+   LOCK LEAVE FIELDS FOR DECISION
+-------------------------------- */
+
+function lockLeaveFieldsForDecision() {
+  const modal = document.getElementById("viewLeaveRequestModal");
+
+  if (!modal) return;
+
+  // Lock all editable fields except the date-selection checkboxes.
+  modal.querySelectorAll("input, select, textarea").forEach((field) => {
+    if (field.classList.contains("leave-entry-checkbox")) {
+      // Keep pending entries selectable for approval/rejection.
+      field.disabled =
+        field.dataset.originallyDisabled === "true" ||
+        field.closest(".leave-entry")?.dataset.leaveStatus !== "Pending";
+    } else {
+      field.disabled = true;
+    }
+  });
 }
 
 /* -------------------------------
@@ -123,7 +192,25 @@ function openViewLeaveModal(leaveId) {
       console.log("Recipient from DB:", leave.recipient_id);
 
       const container = document.getElementById("viewLeaveEntryContainer");
-      container.innerHTML = "";
+      container.innerHTML = `
+    <div class="row g-3 mb-2 px-1">
+        <div class="col-md-4">
+            <label class="form-label fw-semibold mb-1">Date</label>
+        </div>
+
+        <div class="col-md-3">
+            <label class="form-label fw-semibold mb-1">Leave Type</label>
+        </div>
+
+        <div class="col-md-3">
+            <label class="form-label fw-semibold mb-1">Availment</label>
+        </div>
+
+        <div class="col-md-2">
+            <label class="form-label fw-semibold mb-1">Status</label>
+        </div>
+    </div>
+`;
 
       if (!Array.isArray(leave.items)) {
         console.warn("No leave items found");
@@ -132,26 +219,76 @@ function openViewLeaveModal(leaveId) {
 
       leave.items.forEach((item) => {
         const div = document.createElement("div");
-        div.className = "leave-entry row g-3 mb-3";
+
+        div.className = "leave-entry row g-3 mb-3 align-items-center";
+
+        // Store the database child-row ID (revised)
+        div.dataset.leaveStatus = item.status || "Pending";
+
+        const status = item.status || "Pending";
+        const isPending = status === "Pending";
+        const isApproved = status === "Approved";
+
+        const statusClass =
+          status === "Approved"
+            ? "bg-success"
+            : status === "Rejected"
+              ? "bg-danger"
+              : "bg-warning text-dark";
+
         div.innerHTML = `
-          <div class="col-md-4">
-            <label class="form-label">Date</label>
-            <input type="date" class="form-control leave-date" value="${item.leave_date}">
-          </div>
+        <!-- DATE -->
+        <div class="col-md-4">
+            <div class="d-flex align-items-center gap-2">
+                <div class="form-check mb-0">
+<input
+    type="checkbox"
+    class="form-check-input leave-entry-checkbox"
+    value="${item.id}"
+    data-originally-disabled="${isPending ? "false" : "true"}"
+    ${isApproved ? "checked" : ""}
+    ${isPending ? "" : "disabled"}
+    title="${
+      isApproved
+        ? "This date is already approved"
+        : status === "Rejected"
+          ? "This date is already rejected"
+          : "Select this date for approval or rejection"
+    }"
+>
+</div>
 
-          <div class="col-md-4">
-            <label class="form-label">Leave Type</label>
+                <input
+                    type="date"
+                    class="form-control leave-date"
+                    value="${item.leave_date}"
+                >
+            </div>
+        </div>
+
+        <!-- LEAVE TYPE -->
+        <div class="col-md-3">
             <select class="form-select leave-type"></select>
-          </div>
+        </div>
 
-          <div class="col-md-3">
-            <label class="form-label">Availment</label>
+        <!-- AVAILMENT -->
+        <div class="col-md-3">
             <select class="form-select leave-availment">
-              <option value="whole-day">Whole Day</option>
-              <option value="half-day">Half Day</option>
+                <option value="whole-day">Whole Day</option>
+                <option value="half-day">Half Day</option>
             </select>
-          </div>
-        `;
+        </div>
+
+        <!-- STATUS -->
+        <div class="col-md-2">
+            <div class="d-flex align-items-center">
+                <span class="badge ${statusClass} px-3 py-2">
+                    ${status}
+                </span>
+            </div>
+        </div>
+    `;
+
         container.appendChild(div);
 
         const typeSelect = div.querySelector(".leave-type");
@@ -160,8 +297,9 @@ function openViewLeaveModal(leaveId) {
           typeSelect,
           current_user.role,
           item.leave_type,
-          "view"
+          "view",
         );
+
         typeSelect.value = item.leave_type;
 
         div.querySelector(".leave-availment").value =
@@ -490,6 +628,26 @@ function collectViewModalItems() {
   return items;
 }
 
+/* --------------------------------
+   GET SELECTED LEAVE ENTRY IDS
+-------------------------------- */
+
+function getSelectedLeaveEntryIds() {
+  return Array.from(
+    document.querySelectorAll(
+      "#viewLeaveEntryContainer .leave-entry-checkbox:checked:not(:disabled)",
+    ),
+  )
+    .map((checkbox) => parseInt(checkbox.value, 10))
+    .filter((id) => Number.isInteger(id) && id > 0);
+}
+
+function testSelectedLeaveEntries() {
+  const selectedIds = getSelectedLeaveEntryIds();
+
+  console.log("SELECTED LEAVE ENTRY IDS:", selectedIds);
+}
+
 /* -------------------------------
    RBAC FOR VIEW MODAL
 -------------------------------- */
@@ -547,7 +705,7 @@ function applyRBACForViewModal(perms) {
 
   if (perms.can_edit) {
     saveBtn.classList.remove("d-none");
-    addBtn.classList.remove("d-none");
+    //addBtn.classList.remove("d-none");
     setViewFormDisabled(false);
   }
 
@@ -795,11 +953,10 @@ function saveLeaveChanges() {
     .then((res) => res.json())
     .then((data) => {
       if (data.status === "success") {
-        alert("Leave request updated.");
+        alert("Leave request updated successfully!");
+        closeViewLeaveRequestModal();
+        loadLeaveCards();
         filterLeaveRequests();
-        bootstrap.Modal.getInstance(
-          document.getElementById("viewLeaveRequestModal"),
-        ).hide();
       } else {
         alert(data.message);
       }
@@ -827,11 +984,12 @@ function cancelLeaveRequest() {
     .then((res) => res.json())
     .then((data) => {
       if (data.status === "success") {
-        alert("Leave request cancelled.");
+        closeViewLeaveRequestModal();
+
+        alert("Leave request cancelled successfully!");
+
+        loadLeaveCards();
         filterLeaveRequests();
-        bootstrap.Modal.getInstance(
-          document.getElementById("viewLeaveRequestModal"),
-        ).hide();
       } else {
         alert(data.message);
       }
@@ -858,12 +1016,10 @@ function deleteLeaveRequest() {
     .then((res) => res.json())
     .then((data) => {
       if (data.status === "success") {
-        alert("Leave request deleted.");
-        loadLeaveCards(); // 🔥 IMPORTANT
+        closeViewLeaveRequestModal();
+
+        loadLeaveCards();
         filterLeaveRequests();
-        bootstrap.Modal.getInstance(
-          document.getElementById("viewLeaveRequestModal"),
-        ).hide();
       } else {
         alert(data.message);
       }
@@ -878,7 +1034,7 @@ document
   .getElementById("approveLeaveBtn")
   .addEventListener("click", approveLeaveRequest);
 
-function approveLeaveRequest() {
+/*function approveLeaveRequest() {
   if (!confirm("Approve this leave request?")) return;
 
   fetch("../backend/leave-request/approve_leave_request.php", {
@@ -899,6 +1055,53 @@ function approveLeaveRequest() {
         alert(data.message);
       }
     });
+}*/
+
+function approveLeaveRequest() {
+  const selectedIds = getSelectedLeaveEntryIds();
+
+  if (!selectedIds.length) {
+    alert("You need to check at least one request before proceeding");
+    return;
+  }
+
+  if (
+    !confirm(
+      `Approve ${selectedIds.length} selected leave entr${
+        selectedIds.length === 1 ? "y" : "ies"
+      } and reject the remaining pending dates?`,
+    )
+  ) {
+    return;
+  }
+
+  fetch("../backend/leave-request/approve_leave_request.php", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      request_id: CURRENT_VIEW_LEAVE_ID,
+      selected_ids: selectedIds,
+    }),
+  })
+    .then((res) => res.json())
+    .then((data) => {
+      if (data.status === "success") {
+        closeViewLeaveRequestModal();
+
+        alert("Leave request approved successfully!");
+
+        loadLeaveCards();
+        filterLeaveRequests();
+      } else {
+        alert(data.message);
+      }
+    })
+    .catch((err) => {
+      console.error("Approval error:", err);
+      alert("An error occurred while processing the leave request.");
+    });
 }
 
 /* -------------------------------
@@ -909,7 +1112,7 @@ document
   .getElementById("rejectLeaveBtn")
   .addEventListener("click", rejectLeaveRequest);
 
-function rejectLeaveRequest() {
+/*function rejectLeaveRequest() {
   const remarks = prompt("Enter rejection remarks:");
 
   if (!remarks) return;
@@ -933,6 +1136,58 @@ function rejectLeaveRequest() {
       } else {
         alert(data.message);
       }
+    });
+}*/
+
+function rejectLeaveRequest() {
+  const selectedIds = getSelectedLeaveEntryIds();
+
+  if (!selectedIds.length) {
+    alert("You need to check at least one request before proceeding");
+    return;
+  }
+
+  const remarks = prompt("Enter rejection remarks:");
+
+  if (remarks === null || !remarks.trim()) {
+    return;
+  }
+
+  if (
+    !confirm(
+      "Reject this entire leave request, including all remaining pending dates?",
+    )
+  ) {
+    return;
+  }
+
+  fetch("../backend/leave-request/reject_leave_request.php", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      request_id: CURRENT_VIEW_LEAVE_ID,
+      selected_ids: selectedIds,
+      remarks: remarks.trim(),
+    }),
+  })
+    .then((res) => res.json())
+    .then((data) => {
+      if (data.status === "success") {
+        closeViewLeaveRequestModal();
+
+        alert("Leave request rejected successfully!");
+
+        loadLeaveCards();
+        filterLeaveRequests();
+      } else {
+        alert(data.message);
+      }
+    })
+    .catch((err) => {
+      console.error("Rejection error:", err);
+      alert("An error occurred while rejecting the leave request.");
     });
 }
 

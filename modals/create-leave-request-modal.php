@@ -45,8 +45,8 @@
                                 </select>
                             </div>
 
-                            <div class="col-md-1 d-flex align-items-end">
-                                <button type="button" class="btn btn-danger btn-sm remove-leave-entry">
+                            <div class="col-md-1 d-flex align-items-end justify-content-center">
+                                <button type="button" class="btn btn-danger btn-sm remove-leave-entry mb-1 px-3 py-2">
                                     <i class="fa-solid fa-trash"></i>
                                 </button>
                             </div>
