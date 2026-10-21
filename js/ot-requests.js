@@ -2,10 +2,12 @@
 // 🕒 OVERTIME REQUEST FRONTEND LOGIC
 // =======================================================
 
+let overtimeRequestType = "self";
+
 document.addEventListener("DOMContentLoaded", () => {
-  otloadRecipients();
   otloadDepartments();
   loadUserDropdown();
+
   // Ensure status filter defaults to 'pending' and load initial requests
   const statusElem = document.getElementById("otFilterStatus");
   if (statusElem) statusElem.value = statusElem.value || "pending";
@@ -87,7 +89,7 @@ function loadUserDropdown(departmentId = "") {
       "USER_ROLE:",
       USER_ROLE,
       "supervisorDepartments:",
-      supervisorDepartments
+      supervisorDepartments,
     );
   } catch (e) {
     // ignore if console not available
@@ -112,29 +114,216 @@ function loadUserDropdown(departmentId = "") {
 }
 
 // =======================================================
-// 🔹 OPEN MODAL
+// 🔹 OPEN CREATE OVERTIME MODAL
 // =======================================================
+
 function openCreateOvertimeModal() {
   const form = document.getElementById("overtimeRequestForm");
-  form.reset();
+
+  if (form) {
+    form.reset();
+  }
 
   const alertBox = document.getElementById("otRequestAlert");
-  alertBox.classList.add("d-none");
 
-  // reset hours display
+  if (alertBox) {
+    alertBox.classList.add("d-none");
+    alertBox.textContent = "";
+  }
+
   const hoursInput = document.getElementById("otHours");
-  if (hoursInput) hoursInput.value = "";
 
-  const modal = new bootstrap.Modal(
-    document.getElementById("overtimeRequestModal")
-  );
-  modal.show();
+  if (hoursInput) {
+    hoursInput.value = "";
+  }
+
+  const employeeContainer = document.getElementById("otEmployeeContainer");
+
+  const employeeSelect = document.getElementById("otEmployee");
+
+  const recipientSelect = document.getElementById("otRecipient");
+
+  // =====================================================
+  // RESET EMPLOYEE
+  // =====================================================
+
+  if (employeeContainer) {
+    employeeContainer.classList.add("d-none");
+  }
+
+  if (employeeSelect) {
+    employeeSelect.required = false;
+    employeeSelect.value = "";
+
+    employeeSelect.innerHTML = '<option value="">Select Employee</option>';
+  }
+
+  // =====================================================
+  // RESET RECIPIENT
+  // =====================================================
+
+  if (recipientSelect) {
+    recipientSelect.innerHTML = '<option value="">Select Recipient</option>';
+  }
+
+  // =====================================================
+  // REGULAR USER
+  // =====================================================
+  //
+  // Regular users skip the request-type modal.
+  // They always create an OT request for themselves.
+  //
+  // =====================================================
+
+  if (USER_ROLE === "user") {
+    openOvertimeForm("self");
+
+    return;
+  }
+
+  // =====================================================
+  // SUPERVISOR / ADMIN / HR / EXECUTIVE
+  // =====================================================
+  //
+  // Show the request-type selection first.
+  //
+  // =====================================================
+
+  const typeModalElement = document.getElementById("overtimeRequestTypeModal");
+
+  if (!typeModalElement) {
+    console.error("overtimeRequestTypeModal was not found.");
+
+    return;
+  }
+
+  const typeModal = bootstrap.Modal.getOrCreateInstance(typeModalElement);
+
+  typeModal.show();
+}
+
+// =======================================================
+// 🔹 OPEN OVERTIME FORM
+//
+// requestType:
+//   "self"  = request for myself
+//   "other" = request for another employee
+// =======================================================
+
+async function openOvertimeForm(requestType) {
+  overtimeRequestType = requestType;
+  const typeModalElement = document.getElementById("overtimeRequestTypeModal");
+
+  const overtimeModalElement = document.getElementById("overtimeRequestModal");
+
+  const employeeContainer = document.getElementById("otEmployeeContainer");
+
+  const employeeSelect = document.getElementById("otEmployee");
+
+  const recipientSelect = document.getElementById("otRecipient");
+
+  // =====================================================
+  // CLOSE REQUEST TYPE MODAL
+  // =====================================================
+
+  if (typeModalElement) {
+    const typeModal = bootstrap.Modal.getInstance(typeModalElement);
+
+    if (typeModal) {
+      typeModal.hide();
+    }
+  }
+
+  // =====================================================
+  // CONFIGURE REQUEST TYPE
+  // =====================================================
+
+  if (requestType === "other") {
+    // -----------------------------------------------
+    // MOVE EMPLOYEE FIELD BEFORE TRACKER DATE
+    // -----------------------------------------------
+
+    if (employeeContainer) {
+      const trackerDate = document.getElementById("otTrackerDate");
+
+      if (trackerDate) {
+        const trackerDateContainer = trackerDate.closest(".mb-3");
+
+        if (trackerDateContainer) {
+          trackerDateContainer.insertAdjacentElement(
+            "beforebegin",
+            employeeContainer,
+          );
+        }
+      }
+    }
+    // -----------------------------------------------
+    // OTHER EMPLOYEE
+    // -----------------------------------------------
+
+    if (employeeContainer) {
+      employeeContainer.classList.remove("d-none");
+    }
+
+    if (employeeSelect) {
+      employeeSelect.required = true;
+
+      employeeSelect.value = "";
+
+      employeeSelect.innerHTML = '<option value="">Select Employee</option>';
+    }
+
+    if (recipientSelect) {
+      recipientSelect.innerHTML = '<option value="">Select Recipient</option>';
+    }
+
+    // Load employees that this requester is
+    // permitted to create OT requests for.
+    await loadOTRequestOptions();
+  } else {
+    // -----------------------------------------------
+    // MYSELF
+    // -----------------------------------------------
+
+    if (employeeContainer) {
+      employeeContainer.classList.add("d-none");
+    }
+
+    if (employeeSelect) {
+      employeeSelect.required = false;
+      employeeSelect.value = "";
+
+      employeeSelect.innerHTML = '<option value="">Select Employee</option>';
+    }
+
+    if (recipientSelect) {
+      recipientSelect.innerHTML = '<option value="">Select Recipient</option>';
+    }
+
+    // Load recipients for the logged-in user.
+    await loadOTRequestOptions(USER_ID);
+  }
+
+  // =====================================================
+  // SHOW OT FORM
+  // =====================================================
+
+  if (!overtimeModalElement) {
+    console.error("overtimeRequestModal was not found.");
+
+    return;
+  }
+
+  const overtimeModal =
+    bootstrap.Modal.getOrCreateInstance(overtimeModalElement);
+
+  overtimeModal.show();
 }
 
 // =======================================================
 // 🔹 LOAD RECIPIENTS (Supervisors/Admins/HR/Executives)
 // =======================================================
-function otloadRecipients() {
+/*function otloadRecipients() {
   fetch("../backend/dtr-requests/get_recipients.php")
     .then((res) => res.json())
     .then((data) => {
@@ -159,7 +348,129 @@ function otloadRecipients() {
       });
     })
     .catch((err) => console.error("Error loading recipients:", err));
+}*/
+
+// =======================================================
+// 🔹 LOAD OT REQUEST OPTIONS (FUNCTION)
+//
+// Handles:
+// - Employees the current user can create OT for
+// - Valid recipients/approvers
+// - Supervisor department restriction
+// - Higher-role unrestricted access
+// =======================================================
+
+async function loadOTRequestOptions(targetUserId = "") {
+  const employeeSelect = document.getElementById("otEmployee");
+
+  const recipientSelect = document.getElementById("otRecipient");
+
+  if (!recipientSelect) return;
+
+  recipientSelect.innerHTML = '<option value="">Select Recipient</option>';
+
+  try {
+    let url = "../backend/ot-requests/get_ot_request_options.php";
+
+    const params = new URLSearchParams();
+
+    if (targetUserId) {
+      params.set("target_user_id", targetUserId);
+    }
+
+    params.set("request_for", overtimeRequestType);
+
+    url += "?" + params.toString();
+
+    const response = await fetch(url);
+
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}`);
+    }
+
+    const data = await response.json();
+
+    if (data.status !== "success") {
+      console.error("OT options error:", data.message);
+
+      return;
+    }
+
+    // ===================================================
+    // EMPLOYEES
+    // ===================================================
+    //
+    // Only populate the employee dropdown when we are
+    // loading the employee list.
+    //
+    // When targetUserId is supplied, we are loading
+    // recipients for an already-selected employee.
+    // DO NOT rebuild the employee dropdown in that case,
+    // otherwise the selected employee disappears.
+    // ===================================================
+
+    if (!targetUserId && employeeSelect && Array.isArray(data.targets)) {
+      employeeSelect.innerHTML = '<option value="">Select Employee</option>';
+
+      data.targets.forEach((user) => {
+        const option = document.createElement("option");
+
+        option.value = user.id;
+
+        const fullname = [user.first_name, user.middle_name, user.last_name]
+          .filter(Boolean)
+          .join(" ");
+
+        option.textContent = `${fullname} (${String(user.role).toUpperCase()})`;
+
+        employeeSelect.appendChild(option);
+      });
+    }
+    // ===================================================
+    // RECIPIENTS
+    // ===================================================
+
+    if (Array.isArray(data.recipients)) {
+      data.recipients.forEach((user) => {
+        const option = document.createElement("option");
+
+        option.value = user.id;
+
+        option.textContent = `${user.name} (${String(user.role).toUpperCase()})`;
+
+        recipientSelect.appendChild(option);
+      });
+    }
+  } catch (error) {
+    console.error("Error loading OT request options:", error);
+  }
 }
+
+// =======================================================
+// 🔹 EMPLOYEE CHANGE
+// =======================================================
+
+document.addEventListener("DOMContentLoaded", () => {
+  const employeeSelect = document.getElementById("otEmployee");
+
+  const recipientSelect = document.getElementById("otRecipient");
+
+  if (!employeeSelect || !recipientSelect) {
+    return;
+  }
+
+  employeeSelect.addEventListener("change", async function () {
+    const targetUserId = this.value;
+
+    recipientSelect.innerHTML = '<option value="">Select Recipient</option>';
+
+    if (!targetUserId) {
+      return;
+    }
+
+    await loadOTRequestOptions(targetUserId);
+  });
+});
 
 // =======================================================
 // 🔹 HOURS FIELD HANDLING (HH:MM FORMAT ONLY)
@@ -221,7 +532,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
       if (!validFormat.test(value)) {
         input.setCustomValidity(
-          "Please enter duration as HH:MM (e.g., 02:30)."
+          "Please enter duration as HH:MM (e.g., 02:30).",
         );
         return;
       }
@@ -229,8 +540,8 @@ document.addEventListener("DOMContentLoaded", () => {
       const [hh, mm] = value.split(":").map(Number);
       const totalMinutes = hh * 60 + mm;
 
-      if (totalMinutes < 15) {
-        input.setCustomValidity("Minimum overtime duration is 15 minutes.");
+      if (totalMinutes <= 0) {
+        input.setCustomValidity("Overtime duration cannot be 00:00.");
         return;
       }
 
@@ -273,22 +584,26 @@ function validateHoursFormat(hours) {
 function validateHoursFormat(hours) {
   if (!hours) return false;
 
-  const validFormat = /^([0-9]{1,2}):([0-5][0-9])$/; // HH:MM
-  if (!validFormat.test(hours.trim())) return false;
+  const validFormat = /^([0-9]{1,2}):([0-5][0-9])$/;
 
-  // Split into HH and MM
+  if (!validFormat.test(hours.trim())) {
+    return false;
+  }
+
   const [hh, mm] = hours.split(":").map(Number);
 
-  // ❌ Reject 00:00
-  if (hh === 0 && mm === 0) return false;
+  // Reject 00:00 only.
+  //
+  // The actual minimum OT rule is handled by
+  // submit_overtime_request.php because the backend
+  // knows the employee's remaining OT capacity.
 
-  // ❌ Reject less than 15 mins
-  const totalMinutes = hh * 60 + mm;
-  if (totalMinutes < 15) return false;
+  if (hh === 0 && mm === 0) {
+    return false;
+  }
 
   return true;
 }
-
 // =======================================================
 // 🔹 SUBMIT OVERTIME REQUEST
 // =======================================================
@@ -298,12 +613,51 @@ document
     const form = document.getElementById("overtimeRequestForm");
     const alertBox = document.getElementById("otRequestAlert");
 
-    const date = document.getElementById("otTrackerDate")?.value.trim(); // ✅ FIXED
+    const date = document.getElementById("otTrackerDate")?.value.trim();
+
     const hours = document.getElementById("otHours")?.value.trim();
+
     const reason = document.getElementById("otReason")?.value.trim();
+
     const recipient = document.getElementById("otRecipient")?.value;
 
-    if (!date || !hours || !reason || !recipient) {
+    // =====================================================
+    // DETERMINE TARGET USER
+    // =====================================================
+
+    let targetUser = "";
+
+    // =====================================================
+    // REGULAR USER
+    // =====================================================
+
+    if (USER_ROLE === "user") {
+      // Regular users can ONLY file for themselves.
+      targetUser = typeof USER_ID !== "undefined" ? USER_ID : "";
+
+      overtimeRequestType = "self";
+    }
+
+    // =====================================================
+    // SUPERVISOR / ADMIN / HR / EXECUTIVE
+    // =====================================================
+    else {
+      if (overtimeRequestType === "self") {
+        // -----------------------------------------------
+        // FOR MYSELF
+        // -----------------------------------------------
+
+        targetUser = typeof USER_ID !== "undefined" ? USER_ID : "";
+      } else if (overtimeRequestType === "other") {
+        // -----------------------------------------------
+        // FOR ANOTHER EMPLOYEE
+        // -----------------------------------------------
+
+        targetUser = document.getElementById("otEmployee")?.value || "";
+      }
+    }
+
+    if (!date || !hours || !reason || !recipient || !targetUser) {
       alertBox.className = "alert alert-danger mt-2";
       alertBox.textContent = "Please complete all required fields.";
       alertBox.classList.remove("d-none");
@@ -328,16 +682,8 @@ document
       if (hours === "00:00") {
         alertBox.textContent = "Overtime duration cannot be 00:00.";
       } else {
-        // Check total minutes for more specific message
-        const [hh, mm] = hours.split(":").map(Number);
-        const totalMinutes = hh * 60 + mm;
-
-        if (totalMinutes < 15) {
-          alertBox.textContent = "Minimum overtime duration is 15 minutes.";
-        } else {
-          alertBox.textContent =
-            "Please enter hours in HH:MM format (e.g., 02:30).";
-        }
+        alertBox.textContent =
+          "Please enter hours in HH:MM format (e.g., 02:30).";
       }
 
       alertBox.classList.remove("d-none");
@@ -346,6 +692,10 @@ document
     }
 
     const formData = new FormData(form);
+
+    formData.set("target_user_id", targetUser);
+
+    formData.set("request_for", overtimeRequestType);
 
     fetch("../backend/submit_overtime_request.php", {
       method: "POST",
@@ -359,7 +709,7 @@ document
           alertBox.classList.remove("d-none");
           setTimeout(() => {
             bootstrap.Modal.getInstance(
-              document.getElementById("overtimeRequestModal")
+              document.getElementById("overtimeRequestModal"),
             ).hide();
             /*loadOTRequests();*/
             // Refresh table to default: pending, page 1, limit 15
@@ -422,7 +772,7 @@ function loadOTRequests(filters = {}) {
 
     // 🔹 Remove duplicates by OT request ID
     const uniqueData = Array.from(
-      new Map(data.map((item) => [item.id, item])).values()
+      new Map(data.map((item) => [item.id, item])).values(),
     );
 
     // 🔹 Apply client-side status filter if provided and not 'all' (default handled upstream)
@@ -451,8 +801,8 @@ function loadOTRequests(filters = {}) {
         <td>${row.hours}</td>
         <td class = "text-center">
           <span class="badge bg-${getStatusColor(row.status)} text-uppercase">${
-        row.status
-      }</span>
+            row.status
+          }</span>
         </td>
         <td>${row.checked_by || "-"}</td>
         <td>${row.remarks || "-"}</td>
@@ -614,9 +964,64 @@ function viewOTRequest(requestId) {
       // Fill modal fields
       document.getElementById("otViewRequestId").value = request.id;
       document.getElementById("otViewEmployee").value = request.employee_name;
+
+      // =====================================================
+      // REQUESTED BY
+      // =====================================================
+
+      let requestedByContainer = document.getElementById(
+        "otViewRequestedByContainer",
+      );
+
+      if (!requestedByContainer) {
+        const employeeField = document.getElementById("otViewEmployee");
+
+        if (employeeField) {
+          const employeeContainer = employeeField.closest(".mb-3");
+
+          if (employeeContainer) {
+            requestedByContainer = document.createElement("div");
+
+            requestedByContainer.id = "otViewRequestedByContainer";
+            requestedByContainer.className = "mb-3";
+
+            employeeContainer.insertAdjacentElement(
+              "afterend",
+              requestedByContainer,
+            );
+          }
+        }
+      }
+
+      if (requestedByContainer) {
+        const requesterName =
+          request.requester_name || request.requested_by_name || "";
+
+        const requesterRole = request.requester_role
+          ? ` (${String(request.requester_role).toUpperCase()})`
+          : "";
+
+        requestedByContainer.innerHTML = `
+    <label class="form-label fw-semibold">
+      Requested By
+    </label>
+    <input
+      type="text"
+      class="form-control"
+      id="otViewRequestedBy"
+      value="${
+        requesterName
+          ? requesterName + requesterRole
+          : "Not recorded (legacy request)"
+      }"
+      disabled
+    >
+  `;
+      }
+
       document.getElementById("otViewTrackerDate").value = request.tracker_date;
       document.getElementById("otViewHours").value = formatHoursForDisplay(
-        request.hours
+        request.hours,
       ); // ✅ Remove seconds
       document.getElementById("otViewReason").value = request.reason;
       document.getElementById("otViewStatus").value = request.status;
@@ -629,15 +1034,35 @@ function viewOTRequest(requestId) {
           (r) =>
             `<option value="${r.id}" ${
               r.id === request.recipient_id ? "selected" : ""
-            }>${r.name}</option>`
+            }>${r.name}${
+              r.role ? ` (${String(r.role).toUpperCase()})` : ""
+            }</option>`,
         )
         .join("");
 
-      // Role-based buttons
+      // =====================================================
+      // ROLE-BASED APPROVAL BUTTONS
+      // =====================================================
+
+      const requestOwnerId = parseInt(
+        request.request_owner_id ?? request.user_id ?? 0,
+        10,
+      );
+
+      const requestedById = parseInt(
+        request.requested_by ?? request.requester_id ?? 0,
+        10,
+      );
+
+      const recipientId = parseInt(request.recipient_id ?? 0, 10);
+
       toggleOTModalButtonsBasedOnRole(
         data.user_role,
-        data.request.request_owner_id,
-        data.has_access // <-- use this
+        requestOwnerId,
+        requestedById,
+        request.requester_role,
+        data.has_access,
+        recipientId,
       );
 
       // ✅ Check if request is already approved or rejected - disable buttons and make read-only
@@ -647,7 +1072,7 @@ function viewOTRequest(requestId) {
 
       // Show modal
       const modal = new bootstrap.Modal(
-        document.getElementById("viewOTRequestModal")
+        document.getElementById("viewOTRequestModal"),
       );
       modal.show();
     })
@@ -662,7 +1087,7 @@ function viewOTRequest(requestId) {
 // 🔹 ROLE-BASED BUTTON VISIBILITY w/ HIDDEN REMARKS FOR USER (NEW) V3 TEST
 // =======================================================
 
-function toggleOTModalButtonsBasedOnRole(userRole, requestOwnerId, hasAccess) {
+/*function toggleOTModalButtonsBasedOnRole(userRole, requestOwnerId, hasAccess) {
   const approveBtn = document.getElementById("approveOTRequestBtn");
   const rejectBtn = document.getElementById("rejectOTRequestBtn");
   const saveBtn = document.getElementById("saveOTRequestBtn");
@@ -704,6 +1129,149 @@ function toggleOTModalButtonsBasedOnRole(userRole, requestOwnerId, hasAccess) {
   }
   // Save button ALWAYS visible
   saveBtn.classList.remove("d-none");
+}*/
+
+// =======================================================
+// 🔹 ROLE-BASED OT APPROVAL BUTTONS
+// =======================================================
+
+function toggleOTModalButtonsBasedOnRole(
+  userRole,
+  requestOwnerId,
+  requestedById,
+  requesterRole,
+  hasAccess,
+  requestRecipientId = null,
+) {
+  const approveBtn = document.getElementById("approveOTRequestBtn");
+  const rejectBtn = document.getElementById("rejectOTRequestBtn");
+  const saveBtn = document.getElementById("saveOTRequestBtn");
+  const remarksField = document.getElementById("otViewRemarks");
+
+  const currentUserId =
+    typeof USER_ID !== "undefined" ? parseInt(USER_ID, 10) : null;
+
+  const normalizedRole = String(userRole || "").toLowerCase();
+
+  const normalizedRequesterRole = String(requesterRole || "").toLowerCase();
+
+  const ownerId = parseInt(requestOwnerId, 10) || 0;
+
+  const requesterId = parseInt(requestedById, 10) || 0;
+
+  let canApprove = false;
+
+  // ===================================================
+  // HIGHER ROLES
+  // ===================================================
+  //
+  // Admin / HR / Executive can approve or reject
+  // any pending OT request.
+  //
+  // ===================================================
+
+  if (["admin", "hr", "executive"].includes(normalizedRole)) {
+    canApprove = true;
+  }
+
+  // ===================================================
+  // SUPERVISOR
+  // ===================================================
+  //
+  // Supervisor CANNOT approve/reject:
+  //
+  // 1. Their own OT request
+  //
+  // 2. An OT request they personally created
+  //    for another employee
+  //
+  // Supervisor CAN approve/reject:
+  //
+  // - Another employee's request
+  // - Created by somebody else
+  // - If PHP says the supervisor is authorized
+  //
+  // ===================================================
+  /*else if (normalizedRole === "supervisor") {
+    const isOwnOT = currentUserId !== null && ownerId === currentUserId;
+
+    const isOwnCreatedRequest =
+      currentUserId !== null &&
+      requesterId !== 0 &&
+      requesterId === currentUserId;
+
+    if (!isOwnOT && !isOwnCreatedRequest && hasAccess) {
+      canApprove = true;
+    }
+  }*/
+  else if (normalizedRole === "supervisor") {
+    const isOwnOT = currentUserId !== null && ownerId === currentUserId;
+
+    // Trust the backend authorization result.
+    // Do not require requested_by/requester_role to be populated.
+    canApprove = Boolean(hasAccess) && !isOwnOT;
+  }
+
+  // ===================================================
+  // NORMAL USER
+  // ===================================================
+  else {
+    canApprove = false;
+  }
+
+  // ===================================================
+  // APPLY BUTTON VISIBILITY
+  // ===================================================
+
+  if (canApprove) {
+    if (approveBtn) {
+      approveBtn.classList.remove("d-none");
+      approveBtn.style.display = "inline-block";
+    }
+
+    if (rejectBtn) {
+      rejectBtn.classList.remove("d-none");
+      rejectBtn.style.display = "inline-block";
+    }
+
+    if (remarksField) {
+      const container = remarksField.closest(".mb-3");
+
+      if (container) {
+        container.classList.remove("d-none");
+      }
+    }
+  } else {
+    if (approveBtn) {
+      approveBtn.classList.add("d-none");
+      approveBtn.style.display = "none";
+    }
+
+    if (rejectBtn) {
+      rejectBtn.classList.add("d-none");
+      rejectBtn.style.display = "none";
+    }
+
+    if (remarksField) {
+      const container = remarksField.closest(".mb-3");
+
+      if (container) {
+        container.classList.add("d-none");
+      }
+    }
+  }
+
+  // ===================================================
+  // SAVE BUTTON
+  // ===================================================
+  //
+  // Keep existing behavior.
+  //
+  // ===================================================
+
+  if (saveBtn) {
+    saveBtn.classList.remove("d-none");
+  }
 }
 
 // =======================================================
@@ -726,10 +1294,10 @@ document
   .getElementById("saveOTRequestBtn")
   .addEventListener("click", async function () {
     const confirmed = await AlertService.confirm(
-      "Are you sure you want to save changes to this OT request?"
+      "Are you sure you want to save changes to this OT request?",
     );
 
- if (!confirmed) return;
+    if (!confirmed) return;
 
     const requestId = document.getElementById("otViewRequestId").value;
     const trackerDate = document.getElementById("otViewTrackerDate").value;
@@ -754,7 +1322,7 @@ document
       } else {
         showOTModalAlert(
           "Please enter hours in HH:MM format (e.g., 02:30).",
-          "danger"
+          "danger",
         );
       }
 
@@ -785,7 +1353,7 @@ document
           makeOTModalReadOnly();
           setTimeout(() => {
             bootstrap.Modal.getInstance(
-              document.getElementById("viewOTRequestModal")
+              document.getElementById("viewOTRequestModal"),
             ).hide();
           }, 2000);
         } else {
@@ -826,13 +1394,13 @@ document
           makeOTModalReadOnly(); // make modal read-only
           setTimeout(() => {
             bootstrap.Modal.getInstance(
-              document.getElementById("viewOTRequestModal")
+              document.getElementById("viewOTRequestModal"),
             ).hide();
           }, 2000);
         } else {
           showOTModalAlert(
             data.message || "Failed to approve request.",
-            "danger"
+            "danger",
           );
         }
       })
@@ -869,13 +1437,13 @@ document
           makeOTModalReadOnly(); // make modal read-only
           setTimeout(() => {
             bootstrap.Modal.getInstance(
-              document.getElementById("viewOTRequestModal")
+              document.getElementById("viewOTRequestModal"),
             ).hide();
           }, 2000);
         } else {
           showOTModalAlert(
             data.message || "Failed to reject request.",
-            "danger"
+            "danger",
           );
         }
       })
@@ -894,7 +1462,7 @@ function resetOTModalState() {
   // Enable all inputs & textareas (except employee and status)
   document
     .querySelectorAll(
-      "#viewOTRequestForm input:not(#otViewEmployee):not(#otViewStatus), #viewOTRequestForm textarea, #viewOTRequestForm select"
+      "#viewOTRequestForm input:not(#otViewEmployee):not(#otViewStatus), #viewOTRequestForm textarea, #viewOTRequestForm select",
     )
     .forEach((el) => {
       el.disabled = false;
@@ -923,7 +1491,7 @@ function makeOTModalReadOnly() {
   // Disable all inputs & textareas
   document
     .querySelectorAll(
-      "#viewOTRequestForm input, #viewOTRequestForm textarea, #viewOTRequestForm select"
+      "#viewOTRequestForm input, #viewOTRequestForm textarea, #viewOTRequestForm select",
     )
     .forEach((el) => {
       el.disabled = true;
@@ -944,4 +1512,34 @@ function makeOTModalReadOnly() {
 // =======================================================
 function refreshOTRequestsTable() {
   filterOTRequests();
+}
+
+// =======================================================
+// 🔹 OVERTIME REQUEST TYPE BUTTONS
+// =======================================================
+
+const otForMyselfBtn = document.getElementById("otForMyselfBtn");
+
+const otForAnotherEmployeeBtn = document.getElementById(
+  "otForAnotherEmployeeBtn",
+);
+
+// =======================================================
+// FOR MYSELF
+// =======================================================
+
+if (otForMyselfBtn) {
+  otForMyselfBtn.addEventListener("click", function () {
+    openOvertimeForm("self");
+  });
+}
+
+// =======================================================
+// FOR ANOTHER EMPLOYEE
+// =======================================================
+
+if (otForAnotherEmployeeBtn) {
+  otForAnotherEmployeeBtn.addEventListener("click", function () {
+    openOvertimeForm("other");
+  });
 }

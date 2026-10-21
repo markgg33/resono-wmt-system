@@ -96,10 +96,36 @@ if (!$id || !$user_id) {
 $stmt = $conn->prepare("
     SELECT 
         ot.*, 
-        CONCAT(u.first_name, ' ', IFNULL(u.middle_name, ''), ' ', u.last_name) AS employee_name,
-        u.id AS employee_id
+
+        CONCAT(
+            u.first_name,
+            ' ',
+            IFNULL(u.middle_name, ''),
+            ' ',
+            u.last_name
+        ) AS employee_name,
+
+        u.id AS employee_id,
+
+        CONCAT(
+            rb.first_name,
+            ' ',
+            IFNULL(rb.middle_name, ''),
+            ' ',
+            rb.last_name
+        ) AS requester_name,
+
+        rb.id AS requester_id,
+        rb.role AS requester_role
+
     FROM ot_requests ot
-    JOIN users u ON ot.user_id = u.id
+
+    JOIN users u
+        ON ot.user_id = u.id
+
+    LEFT JOIN users rb
+        ON ot.requested_by = rb.id
+
     WHERE ot.id = ?
 ");
 $stmt->bind_param("i", $id);
@@ -124,7 +150,16 @@ $rolePlaceholders = implode(',', array_fill(0, count($roles), '?'));
 $types = str_repeat('s', count($roles));
 
 $stmt = $conn->prepare("
-    SELECT id, CONCAT(first_name, ' ', IFNULL(middle_name,''), ' ', last_name) AS full_name
+    SELECT
+        id,
+        CONCAT(
+            first_name,
+            ' ',
+            IFNULL(middle_name, ''),
+            ' ',
+            last_name
+        ) AS full_name,
+        role
     FROM users
     WHERE role IN ($rolePlaceholders)
 ");
@@ -133,8 +168,9 @@ $stmt->execute();
 $res = $stmt->get_result();
 while ($row = $res->fetch_assoc()) {
     $recipients[] = [
-        'id' => $row['id'],
-        'name' => $row['full_name']
+        'id' => (int)$row['id'],
+        'name' => $row['full_name'],
+        'role' => strtolower($row['role'])
     ];
 }
 $stmt->close();
@@ -195,52 +231,126 @@ if (in_array($userRole, ['admin', 'hr', 'executive'])) {
    4. Multi-department + Recipient Authorization Logic
 ------------------------------------------- */
 
-// Auto access for highest roles
-if (in_array($userRole, ['admin', 'hr', 'executive'])) {
+// =====================================================
+// DEFAULT
+// =====================================================
+
+$hasAccess = false;
+
+
+// =====================================================
+// HIGHER ROLES
+//
+// Admin / HR / Executive can approve/reject
+// any pending OT request.
+//
+// This includes:
+// - OT created by themselves
+// - OT created by another higher-role employee
+// - OT created by a supervisor
+// - OT created by a regular user
+//
+// =====================================================
+
+if (
+    in_array(
+        strtolower($userRole),
+        ['admin', 'hr', 'executive'],
+        true
+    )
+) {
+
     $hasAccess = true;
-} elseif ($userRole === 'supervisor') {
+}
 
-    $hasAccess = false;
 
-    // Prevent approving own request
-    if ($user_id !== $employeeId) {
+// =====================================================
+// SUPERVISOR
+//
+// Supervisors can ONLY approve/reject a regular
+// user's OWN OT request.
+//
+// That means:
+//
+//     requester role = user
+//     requester ID  = employee ID
+//
+// Supervisors CANNOT approve/reject:
+//
+//     - their own OT
+//     - another supervisor's OT
+//     - OT created by a supervisor for another employee
+//     - OT created by Admin
+//     - OT created by HR
+//     - OT created by Executive
+//
+// Department membership does NOT override this rule.
+// =====================================================
 
-        // 🔥 1. Supervisor is the assigned recipient
-        if (!empty($request['recipient_id']) && $request['recipient_id'] == $user_id) {
-            $hasAccess = true;
+
+elseif (strtolower(trim($userRole)) === 'supervisor') {
+
+    $currentUserId = (int)$user_id;
+    $requestOwnerId = (int)($request['employee_id'] ?? 0);
+    $recipientId = (int)($request['recipient_id'] ?? 0);
+
+    // A supervisor cannot approve their own OT request.
+    if ($requestOwnerId === $currentUserId) {
+
+        $hasAccess = false;
+
+    } else {
+
+        // RULE 1: The assigned recipient can approve,
+        // even if they do not share a department.
+        $isAssignedRecipient =
+            $recipientId > 0
+            && $recipientId === $currentUserId;
+
+        // RULE 2: A supervisor can also approve an
+        // employee's OT if they share a department.
+        $sameDepartment = false;
+
+        $stmt = $conn->prepare("
+            SELECT 1
+            FROM user_departments supervisor_dept
+            INNER JOIN user_departments employee_dept
+                ON employee_dept.department_id =
+                   supervisor_dept.department_id
+            WHERE supervisor_dept.user_id = ?
+              AND employee_dept.user_id = ?
+            LIMIT 1
+        ");
+
+        if ($stmt) {
+            $stmt->bind_param(
+                "ii",
+                $currentUserId,
+                $requestOwnerId
+            );
+
+            $stmt->execute();
+
+            $sameDepartment =
+                $stmt->get_result()->num_rows > 0;
+
+            $stmt->close();
         }
 
-        // 🔥 2. Multi-department logic
-        if (!$hasAccess) {
-            // Supervisor departments
-            $supervisorDepartments = [];
-            $stmt = $conn->prepare("SELECT department_id FROM user_departments WHERE user_id = ?");
-            $stmt->bind_param("i", $user_id);
-            $stmt->execute();
-            $resSup = $stmt->get_result();
-            while ($r = $resSup->fetch_assoc()) {
-                $supervisorDepartments[] = (int)$r['department_id'];
-            }
-            $stmt->close();
-
-            // Employee departments
-            $employeeDepartments = [];
-            $stmt = $conn->prepare("SELECT department_id FROM user_departments WHERE user_id = ?");
-            $stmt->bind_param("i", $employeeId);
-            $stmt->execute();
-            $resEmp = $stmt->get_result();
-            while ($r = $resEmp->fetch_assoc()) {
-                $employeeDepartments[] = (int)$r['department_id'];
-            }
-            $stmt->close();
-
-            // Check intersection
-            if (count(array_intersect($supervisorDepartments, $employeeDepartments)) > 0) {
-                $hasAccess = true;
-            }
-        }
+        // Either condition grants access.
+        $hasAccess =
+            $isAssignedRecipient || $sameDepartment;
     }
-} else {
+}
+
+
+
+// =====================================================
+// ALL OTHER ROLES
+// =====================================================
+
+else {
+
     $hasAccess = false;
 }
 

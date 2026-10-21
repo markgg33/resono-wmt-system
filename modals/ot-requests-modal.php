@@ -32,16 +32,66 @@
 
 
 
+                    <!-- Reason -->
                     <div class="mb-3">
-                        <label for="otReason" class="form-label fw-semibold">Reason</label>
-                        <textarea class="form-control" id="otReason" name="reason" rows="3" required></textarea>
+                        <label for="otReason" class="form-label fw-semibold">
+                            Reason
+                        </label>
+
+                        <textarea
+                            class="form-control"
+                            id="otReason"
+                            name="reason"
+                            rows="3"
+                            required></textarea>
                     </div>
 
-                    <div class="mb-3">
-                        <label for="otRecipient" class="form-label fw-semibold">Recipient / Approver</label>
-                        <select class="form-select" id="otRecipient" name="recipient_id" required>
-                            <option value="">Select Recipient</option>
+                    <!-- Employee -->
+                    <div
+                        class="mb-3 d-none"
+                        id="otEmployeeContainer">
+
+                        <label
+                            for="otEmployee"
+                            class="form-label fw-semibold">
+
+                            Employee
+                        </label>
+
+                        <select
+                            class="form-select"
+                            id="otEmployee"
+                            name="target_user_id">
+
+                            <option value="">
+                                Select Employee
+                            </option>
+
                         </select>
+                    </div>
+
+                    <!-- Recipient -->
+                    <div class="mb-3">
+
+                        <label
+                            for="otRecipient"
+                            class="form-label fw-semibold">
+
+                            Recipient / Approver
+                        </label>
+
+                        <select
+                            class="form-select"
+                            id="otRecipient"
+                            name="recipient_id"
+                            required>
+
+                            <option value="">
+                                Select Recipient
+                            </option>
+
+                        </select>
+
                     </div>
 
                     <div id="otRequestAlert" class="alert d-none mt-2" role="alert"></div>
@@ -56,4 +106,90 @@
             </div>
         </div>
     </div>
+</div>
+
+<!-- ===================================================== -->
+<!-- 🕒 OVERTIME REQUEST TYPE MODAL -->
+<!-- Supervisors / Higher Roles Only -->
+<!-- ===================================================== -->
+<div
+    class="modal fade"
+    id="overtimeRequestTypeModal"
+    tabindex="-1"
+    aria-labelledby="overtimeRequestTypeModalLabel"
+    aria-hidden="true">
+
+    <div class="modal-dialog modal-dialog-centered modal-sm">
+
+        <div class="modal-content shadow-lg rounded-3">
+
+            <div class="modal-header bg-success text-white">
+
+                <h5
+                    class="modal-title fw-bold"
+                    id="overtimeRequestTypeModalLabel">
+
+                    Overtime Request
+
+                </h5>
+
+                <button
+                    type="button"
+                    class="btn-close btn-close-white"
+                    data-bs-dismiss="modal"
+                    aria-label="Close">
+                </button>
+
+            </div>
+
+            <div class="modal-body text-center">
+
+                <p class="fw-semibold mb-4">
+                    Are you creating an Overtime Request for yourself
+                    or for another employee?
+                </p>
+
+                <div class="d-grid gap-2">
+
+                    <button
+                        type="button"
+                        class="btn btn-success"
+                        id="otForMyselfBtn">
+
+                        <i class="fa-solid fa-user me-1"></i>
+                        For Myself
+
+                    </button>
+
+                    <button
+                        type="button"
+                        class="btn btn-outline-success"
+                        id="otForAnotherEmployeeBtn">
+
+                        <i class="fa-solid fa-users me-1"></i>
+                        For Another Employee
+
+                    </button>
+
+                </div>
+
+            </div>
+
+            <div class="modal-footer">
+
+                <button
+                    type="button"
+                    class="btn btn-secondary w-100"
+                    data-bs-dismiss="modal">
+
+                    Cancel
+
+                </button>
+
+            </div>
+
+        </div>
+
+    </div>
+
 </div>
