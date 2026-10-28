@@ -61,13 +61,9 @@ function showNextNotification() {
     .toString()
     .trim();
 
-  // 🔥 CLEAN EXTERNAL FORMAT
-  let isExternal = nom.includes("[EXTERNAL]");
-
-  if (isExternal) {
-    nom = nom.replace("[EXTERNAL]", "").trim(); // remove tag
-    nom = nom.replace(/\(.*?\)/, "").trim(); // remove email
-  }
+  const approver = String(
+    currentNotif.approver_name || "Unknown Approver",
+  ).trim();
 
   // Title
   const title = document.getElementById("commendNotifTitle");
@@ -91,13 +87,9 @@ function showNextNotification() {
 
   // Message From label
   const fromLabel = document.getElementById("notif_message_from_label");
+
   if (fromLabel) {
-    //fromLabel.textContent = `Message From: ${nom}`;
-    fromLabel.innerHTML = `Message From: ${
-      isExternal
-        ? `<span class="badge bg-warning text-dark me-1">EXTERNAL</span> ${nom}`
-        : nom
-    }`;
+    fromLabel.textContent = `Message From: ${approver}`;
   }
 
   // Value & Points (no +/- sign)
