@@ -29,7 +29,7 @@ if (!$req) {
 }
 
 $isOwner = $req['user_id'] == $user_id;
-$isAdmin = in_array($role, ['admin', 'hr', 'executive', 'supervisor']);
+$isAdmin = in_array($role, ['admin', 'hr', 'executive', 'supervisor', 'manager-supervisor']);
 
 if (!$isOwner && !$isAdmin) {
     echo json_encode(["status" => "error", "message" => "Unauthorized"]);

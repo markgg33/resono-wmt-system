@@ -33,7 +33,7 @@ $filterParams = [];
 $filterTypes  = "";
 
 // Role restriction (user/supervisor sees only own submitted requests)
-if (in_array($role, ['user', 'supervisor'], true)) {
+if (in_array($role, ['user', 'supervisor', 'manager-supervisor'], true)) {
   $where[] = "c.from_user_id = ?";
   $filterParams[] = $userId;
   $filterTypes .= "i";

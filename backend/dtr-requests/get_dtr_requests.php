@@ -98,14 +98,14 @@ header('Content-Type: application/json');
 $userId   = $_SESSION['user_id'] ?? null;
 $userRole = $_SESSION['role'] ?? null;
 
-if (!$userId || !$userRole || !in_array($userRole, ['admin', 'executive', 'hr', 'supervisor'])) {
+if (!$userId || !$userRole || !in_array($userRole, ['admin', 'executive', 'hr', 'supervisor', 'manager-supervisor'])) {
     echo json_encode(["status" => "error", "message" => "Unauthorized"]);
     exit;
 }
 
 // ✅ Get supervisor's assigned departments
 $supervisorDeptIds = [];
-if ($userRole === 'supervisor') {
+if (in_array($userRole, ['supervisor', 'manager-supervisor'], true)) {
     $deptQuery = $conn->prepare("SELECT department_id FROM user_departments WHERE user_id = ?");
     $deptQuery->bind_param("i", $userId);
     $deptQuery->execute();
@@ -125,15 +125,16 @@ $whereClause = "WHERE da.status = 'Pending'";
 if (in_array($userRole, ['hr', 'admin', 'executive'])) {
     // HR, admin, executive see all pending requests
     $whereClause .= "";
-} elseif ($userRole === 'supervisor') {
+} elseif (in_array($userRole, ['supervisor', 'manager-supervisor'], true)) {
+    $uid = intval($userId);
     if (!empty($supervisorDeptIds)) {
         $deptIdsStr = implode(',', $supervisorDeptIds);
         $whereClause .= " AND (
-            da.recipient_id = " . intval($userId) . "
+            da.recipient_id = $uid
             OR ud.department_id IN ($deptIdsStr)
         )";
     } else {
-        $whereClause .= " AND 0";
+        $whereClause .= " AND da.recipient_id = $uid";
     }
 }
 

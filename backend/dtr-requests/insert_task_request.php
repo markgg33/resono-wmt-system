@@ -1,1354 +1,680 @@
 <?php
-/*
+// insert_task_request.php
+// MIDNIGHT-AWARE INSERTION REQUEST
+// Schema unchanged.
+//
+// Rules:
+// - task_insertion_requests.date = WORK DATE / SHIFT DATE
+// - task_logs.date = CALENDAR DATE OF START
+// - task_logs.end_date = CALENDAR DATE OF END
+// - All chronological comparisons use DATE + TIME, never TIME alone.
+// - A blank request end_time means: use the next chronological task start.
+// - An inserted task inside an overnight task is allowed.
+// - affected_log_id points to the CURRENT containing task segment.
+
 require '../connection_db.php';
 session_start();
 header('Content-Type: application/json');
+date_default_timezone_set('Asia/Manila');
 
-// ===============================
-// 1️⃣ AUTH CHECK
-// ===============================
-if (!isset($_SESSION['user_id'])) {
-    echo json_encode(['success' => false, 'message' => 'User not authenticated.']);
-    exit;
-}
-
-$user_id = $_SESSION['user_id'];
-$request_uid = "REQ-" . strtoupper(bin2hex(random_bytes(6)));
-
-// ===============================
-// 2️⃣ INPUT VALIDATION
-// ===============================
-$date = $_POST['date'] ?? null;
-$work_mode_id = $_POST['work_mode_id'] ?? null;
-$task_description_id = $_POST['task_description_id'] ?? null;
-$start_time = $_POST['start_time'] ?? null;
-$end_time = $_POST['end_time'] ?? null;
-$reason = trim($_POST['reason'] ?? '');
-
-if (!$date || !$work_mode_id || !$task_description_id || !$start_time || !$end_time || !$reason) {
-    echo json_encode(['success' => false, 'message' => 'All fields are required.']);
-    exit;
-}
-
-// ===============================
-// 3️⃣ RULE 1: Start < End
-// ===============================
-if (strtotime($start_time) >= strtotime($end_time)) {
-    echo json_encode(['success' => false, 'message' => 'Start time must be earlier than end time.']);
-    exit;
-}
-
-// ===============================
-// 4️⃣ RULE 2: Validate existing task range
-// ===============================
-$rangeQuery = "SELECT MIN(start_time) AS earliest, MAX(end_time) AS latest 
-               FROM task_logs 
-               WHERE user_id = ? AND date = ?";
-$rangeStmt = $conn->prepare($rangeQuery);
-$rangeStmt->bind_param("is", $user_id, $date);
-$rangeStmt->execute();
-$rangeResult = $rangeStmt->get_result();
-$rangeRow = $rangeResult->fetch_assoc();
-$rangeStmt->close();
-
-if (!$rangeRow['earliest'] || !$rangeRow['latest']) {
-    echo json_encode(['success' => false, 'message' => 'No existing logs found for that date.']);
-    exit;
-}
-
-// ===============================
-// 5️⃣ RULE 3: Reject if outside earliest or latest task
-// ===============================
-if (strtotime($start_time) < strtotime($rangeRow['earliest'])) {
-    echo json_encode(['success' => false, 'message' => 'Start time cannot be earlier than your first task.']);
-    exit;
-}
-
-if (strtotime($end_time) > strtotime($rangeRow['latest'])) {
-    echo json_encode(['success' => false, 'message' => 'End time cannot exceed your latest task.']);
-    exit;
-}
-
-// ===============================
-// 6️⃣ RULE 4: Check if fully inside one existing task log
-// ===============================
-$containerQuery = "
-    SELECT id FROM task_logs
-    WHERE user_id = ? AND date = ?
-      AND start_time <= ? AND end_time >= ?
-";
-$checkStmt = $conn->prepare($containerQuery);
-$checkStmt->bind_param("isss", $user_id, $date, $start_time, $end_time);
-$checkStmt->execute();
-$checkResult = $checkStmt->get_result();
-
-if ($checkResult->num_rows === 0) {
-    echo json_encode(['success' => false, 'message' => 'Task does not fit within any existing time range.']);
-    exit;
-}
-
-$affected_log_id = $checkResult->fetch_assoc()['id'];
-
-// ===============================
-// 7️⃣ INSERT TASK REQUEST (Pending Only)
-// ===============================
-$stmt = $conn->prepare("
-    INSERT INTO task_insertion_requests 
-    (request_uid, user_id, date, work_mode_id, task_description_id, start_time, end_time, reason, status, created_at, affected_log_id)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Pending', NOW(), ?)
-");
-$stmt->bind_param(
-    "sisiisssi",
-    $request_uid,
-    $user_id,
-    $date,
-    $work_mode_id,
-    $task_description_id,
-    $start_time,
-    $end_time,
-    $reason,
-    $affected_log_id
-);
-
-if ($stmt->execute()) {
-    echo json_encode(['success' => true, 'message' => 'Task insertion request submitted successfully.']);
-} else {
-    echo json_encode(['success' => false, 'message' => 'Failed to submit task insertion request.']);
-}
-
-$stmt->close();
-$conn->close();
-*/
-
-//CURRENT WORKING VERSION
-/*
-require '../connection_db.php';
-session_start();
-header('Content-Type: application/json');
-
-// ===============================
-// 1️⃣ AUTH CHECK
-// ===============================
-if (!isset($_SESSION['user_id'])) {
-    echo json_encode(['success' => false, 'message' => 'User not authenticated.']);
-    exit;
-}
-
-$user_id = $_SESSION['user_id'];
-$request_uid = "REQ-" . strtoupper(bin2hex(random_bytes(6)));
-
-// ===============================
-// 2️⃣ INPUT VALIDATION
-// ===============================
-$date = $_POST['date'] ?? null;
-$work_mode_id = $_POST['work_mode_id'] ?? null;
-$task_description_id = $_POST['task_description_id'] ?? null;
-$start_time = $_POST['start_time'] ?? null;
-$end_time = $_POST['end_time'] ?? null;
-$reason = trim($_POST['reason'] ?? '');
-$recipient_id = $_POST['recipient_id'] ?? null;
-
-if (!$date || !$work_mode_id || !$task_description_id || !$start_time || !$reason || !$recipient_id) {
-    echo json_encode(['success' => false, 'message' => 'Please complete all required fields.']);
-    exit;
-}
-
-// ===============================
-// 3️⃣ FETCH TASK DESCRIPTION TEXT
-// ===============================
-$taskDescQuery = $conn->prepare("SELECT description FROM task_descriptions WHERE id = ?");
-$taskDescQuery->bind_param("i", $task_description_id);
-$taskDescQuery->execute();
-$taskDescResult = $taskDescQuery->get_result()->fetch_assoc();
-$taskDescQuery->close();
-$task_text = strtolower($taskDescResult['description'] ?? '');
-
-// ===============================
-// 4️⃣ FETCH EXISTING TIME RANGE FOR USER
-// ===============================
-$rangeQuery = "SELECT MIN(start_time) AS earliest, MAX(end_time) AS latest 
-               FROM task_logs 
-               WHERE user_id = ? AND date = ?";
-$rangeStmt = $conn->prepare($rangeQuery);
-$rangeStmt->bind_param("is", $user_id, $date);
-$rangeStmt->execute();
-$rangeResult = $rangeStmt->get_result();
-$rangeRow = $rangeResult->fetch_assoc();
-$rangeStmt->close();
-
-// If no logs exist at all for that date
-if (!$rangeRow['earliest'] && !$rangeRow['latest']) {
-    echo json_encode(['success' => false, 'message' => 'No existing logs found for that date.']);
-    exit;
-}
-
-// ===============================
-// 5️⃣ SPECIAL CASES & VALIDATIONS
-// ===============================
-
-// 🟩 CASE A: “End Shift” task — end_time is optional
-if (strpos($task_text, 'end shift') !== false) {
-    $end_time = null; // force null for DB
-
-} else {
-    // Normal rule: Start < End (if both exist)
-    if ($end_time && strtotime($start_time) >= strtotime($end_time)) {
-        echo json_encode(['success' => false, 'message' => 'Start time must be earlier than end time.']);
-        exit;
-    }
-}
-
-// 🟩 CASE B: “Forgot first task” — start earlier than earliest is allowed
-//    Old restriction removed completely
-//    We only check that date & start_time are valid, not overlapping validation here.
-
-// 🟩 CASE C: Missing end time for first task
-//    If end_time is not given (e.g., forgot first task), store as null for now
-if (empty($end_time)) {
-    $end_time = null;
-}
-
-// ===============================
-// 6️⃣ AFFECTED LOG LOGIC (Optional reference for admin)
-// ===============================
-$affected_log_id = null;
-
-// Try to find a nearby log (for context)
-$findLogStmt = $conn->prepare("
-    SELECT id 
-    FROM task_logs 
-    WHERE user_id = ? AND date = ? 
-    ORDER BY ABS(TIMESTAMPDIFF(SECOND, start_time, ?)) ASC 
-    LIMIT 1
-");
-$findLogStmt->bind_param("iss", $user_id, $date, $start_time);
-$findLogStmt->execute();
-$logResult = $findLogStmt->get_result();
-if ($logRow = $logResult->fetch_assoc()) {
-    $affected_log_id = $logRow['id'];
-}
-$findLogStmt->close();
-
-// ===============================
-// 7️⃣ INSERT REQUEST
-// ===============================
-$stmt = $conn->prepare("
-    INSERT INTO task_insertion_requests 
-    (request_uid, user_id, date, work_mode_id, task_description_id, start_time, end_time, reason, status, created_at, affected_log_id)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Pending', NOW(), ?)
-");
-$stmt->bind_param(
-    "sisiisssi",
-    $request_uid,
-    $user_id,
-    $date,
-    $work_mode_id,
-    $task_description_id,
-    $start_time,
-    $end_time,
-    $reason,
-    $affected_log_id
-);
-
-if ($stmt->execute()) {
-    echo json_encode(['success' => true, 'message' => 'Task insertion request submitted successfully.']);
-} else {
-    echo json_encode(['success' => false, 'message' => 'Failed to submit task insertion request.']);
-}
-
-$stmt->close();
-$conn->close();
-?>*/
-
-// ===============================
-//CURRENT WORKING VERSION(END SHIFT MISSED TASK & FIRST MISSED TASK)
-// ===============================
-/*
-require '../connection_db.php';
-session_start();
-header('Content-Type: application/json');
-
-// ===============================
-// 1️⃣ AUTH CHECK
-// ===============================
-if (!isset($_SESSION['user_id'])) {
-    echo json_encode(['success' => false, 'message' => 'User not authenticated.']);
-    exit;
-}
-
-$user_id = $_SESSION['user_id'];
-$request_uid = "REQ-" . strtoupper(bin2hex(random_bytes(6)));
-
-// ===============================
-// 2️⃣ INPUT VALIDATION
-// ===============================
-$date = $_POST['date'] ?? null;
-$work_mode_id = $_POST['work_mode_id'] ?? null;
-$task_description_id = $_POST['task_description_id'] ?? null;
-$start_time = $_POST['start_time'] ?? null;
-$end_time = $_POST['end_time'] ?? null;
-$reason = trim($_POST['reason'] ?? '');
-//$recipient_id = $_POST['recipient_id'] ?? null;
-
-if (!$date || !$work_mode_id || !$task_description_id || !$start_time || !$reason ){//!$recipient_id) {
-    echo json_encode(['success' => false, 'message' => 'Please complete all required fields.']);
-    exit;
-}
-
-// ===============================
-// 3️⃣ FETCH TASK DESCRIPTION TEXT
-// ===============================
-$taskDescQuery = $conn->prepare("SELECT description FROM task_descriptions WHERE id = ?");
-$taskDescQuery->bind_param("i", $task_description_id);
-$taskDescQuery->execute();
-$taskDescResult = $taskDescQuery->get_result()->fetch_assoc();
-$taskDescQuery->close();
-$task_text = strtolower($taskDescResult['description'] ?? '');
-
-// ===============================
-// 4️⃣ FETCH EXISTING RANGE
-// ===============================
-$rangeQuery = "SELECT MIN(start_time) AS earliest, MAX(end_time) AS latest 
-               FROM task_logs 
-               WHERE user_id = ? AND date = ?";
-$rangeStmt = $conn->prepare($rangeQuery);
-$rangeStmt->bind_param("is", $user_id, $date);
-$rangeStmt->execute();
-$rangeResult = $rangeStmt->get_result();
-$rangeRow = $rangeResult->fetch_assoc();
-$rangeStmt->close();
-
-// ===============================
-// 5️⃣ VALIDATION & CASE HANDLING
-// ===============================
-if (strpos($task_text, 'end shift') !== false) {
-    // 🟩 CASE A: End Shift — no end_time, open-ended
-    $end_time = null;
-
-} else {
-
-    // 🟩 CASE B: Normal task → ensure Start < End (if both exist)
-    if ($end_time && strtotime($start_time) >= strtotime($end_time)) {
-        echo json_encode(['success' => false, 'message' => 'Start time must be earlier than end time.']);
-        exit;
-    }
-
-    // If logs exist, enforce in-between logic
-    if ($rangeRow['earliest'] && $rangeRow['latest']) {
-        $earliest = $rangeRow['earliest'];
-        $latest = $rangeRow['latest'];
-
-        // Allow start earlier than earliest (forgot first task) — skip restriction
-        if (strtotime($end_time) > strtotime($latest)) {
-            echo json_encode(['success' => false, 'message' => 'End time cannot exceed your latest task.']);
-            exit;
-        }
-
-        // Find if it fits inside an existing log (for split reference)
-        $containerQuery = "
-            SELECT id FROM task_logs
-            WHERE user_id = ? AND date = ?
-              AND start_time <= ? AND end_time >= ?
-        ";
-        $checkStmt = $conn->prepare($containerQuery);
-        $checkStmt->bind_param("isss", $user_id, $date, $start_time, $end_time);
-        $checkStmt->execute();
-        $checkResult = $checkStmt->get_result();
-
-        $affected_log_id = null;
-        if ($checkResult->num_rows > 0) {
-            $affected_log_id = $checkResult->fetch_assoc()['id'];
-        }
-        $checkStmt->close();
-    }
-}
-
-// 🟩 CASE C: Missing end_time (forgot first task)
-if (empty($end_time)) {
-    $end_time = null;
-}
-
-// ===============================
-// 6️⃣ FALLBACK CONTEXT: nearest log reference if no affected_log_id
-// ===============================
-if (empty($affected_log_id)) {
-    $findLogStmt = $conn->prepare("
-        SELECT id 
-        FROM task_logs 
-        WHERE user_id = ? AND date = ? 
-        ORDER BY ABS(TIMESTAMPDIFF(SECOND, start_time, ?)) ASC 
-        LIMIT 1
-    ");
-    $findLogStmt->bind_param("iss", $user_id, $date, $start_time);
-    $findLogStmt->execute();
-    $logResult = $findLogStmt->get_result();
-    if ($logRow = $logResult->fetch_assoc()) {
-        $affected_log_id = $logRow['id'];
-    }
-    $findLogStmt->close();
-}
-
-// ===============================
-// 7️⃣ INSERT REQUEST
-// ===============================
-$stmt = $conn->prepare("
-    INSERT INTO task_insertion_requests 
-    (request_uid, user_id, date, work_mode_id, task_description_id, start_time, end_time, reason, status, created_at, affected_log_id)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Pending', NOW(), ?)
-");
-$stmt->bind_param(
-    "sisiisssi",
-    $request_uid,
-    $user_id,
-    $date,
-    $work_mode_id,
-    $task_description_id,
-    $start_time,
-    $end_time,
-    $reason,
-    $affected_log_id
-    //$recipient_id
-);
-
-if ($stmt->execute()) {
-    echo json_encode(['success' => true, 'message' => 'Task insertion request submitted successfully.']);
-} else {
-    echo json_encode(['success' => false, 'message' => 'Failed to submit task insertion request.']);
-}
-
-$stmt->close();
-$conn->close();
-?>
-*/
-
-//COMMENT OUT FIRST
-/*
-require '../connection_db.php';
-session_start();
-header('Content-Type: application/json');
-
-// ===============================
-// 1️⃣ AUTH CHECK
-// ===============================
-if (!isset($_SESSION['user_id'])) {
-    echo json_encode(['success' => false, 'message' => 'User not authenticated.']);
-    exit;
-}
-
-$user_id = $_SESSION['user_id'];
-$request_uid = "REQ-" . strtoupper(bin2hex(random_bytes(6)));
-
-// ===============================
-// 2️⃣ INPUT VALIDATION
-// ===============================
-$date = $_POST['date'] ?? null;
-$work_mode_id = $_POST['work_mode_id'] ?? null;
-$task_description_id = $_POST['task_description_id'] ?? null;
-$start_time = $_POST['start_time'] ?? null;
-$end_time = $_POST['end_time'] ?? null; // optional for first task
-$reason = trim($_POST['reason'] ?? '');
-
-if (!$date || !$work_mode_id || !$task_description_id || !$start_time || !$reason) {
-    echo json_encode(['success' => false, 'message' => 'Please complete all required fields.']);
-    exit;
-}
-
-// ===============================
-// 3️⃣ FETCH TASK DESCRIPTION TEXT
-// ===============================
-$taskDescQuery = $conn->prepare("SELECT description FROM task_descriptions WHERE id = ?");
-$taskDescQuery->bind_param("i", $task_description_id);
-$taskDescQuery->execute();
-$taskDescResult = $taskDescQuery->get_result()->fetch_assoc();
-$taskDescQuery->close();
-$task_text = strtolower($taskDescResult['description'] ?? '');
-
-// ===============================
-// 4️⃣ FETCH EXISTING RANGE
-// ===============================
-$rangeQuery = "SELECT MIN(start_time) AS earliest, MAX(end_time) AS latest 
-               FROM task_logs 
-               WHERE user_id = ? AND date = ?";
-$rangeStmt = $conn->prepare($rangeQuery);
-$rangeStmt->bind_param("is", $user_id, $date);
-$rangeStmt->execute();
-$rangeResult = $rangeStmt->get_result();
-$rangeRow = $rangeResult->fetch_assoc();
-$rangeStmt->close();
-
-$earliest = $rangeRow['earliest'] ?? null;
-$latest = $rangeRow['latest'] ?? null;
-
-// ===============================
-// 5️⃣ CASE HANDLING
-// ===============================
-$affected_log_id = null;
-
-// 🟩 CASE A: End Shift — no end_time required
-if (strpos($task_text, 'end shift') !== false) {
-    $end_time = null; // enforce NULL
-}
-
-// 🟩 CASE B: Forgot First Task (optional end_time)
-else if ($earliest && strtotime($start_time) < strtotime($earliest)) {
-    // optional end_time, system will calculate on approval
-    $end_time = $end_time ?: null;
-}
-
-// 🟩 CASE C: In-Between Task (normal insertion)
-else {
-    if (empty($end_time)) {
-        echo json_encode(['success' => false, 'message' => 'End time is required for in-between task insertions.']);
-        exit;
-    }
-
-    if (strtotime($start_time) >= strtotime($end_time)) {
-        echo json_encode(['success' => false, 'message' => 'Start time must be earlier than end time.']);
-        exit;
-    }
-
-    // Check if it fits fully inside an existing task log
-    $containerQuery = "
-        SELECT id FROM task_logs
-        WHERE user_id = ? AND date = ?
-          AND start_time <= ? AND end_time >= ?
-        LIMIT 1
-    ";
-    $checkStmt = $conn->prepare($containerQuery);
-    $checkStmt->bind_param("isss", $user_id, $date, $start_time, $end_time);
-    $checkStmt->execute();
-    $checkResult = $checkStmt->get_result();
-
-    if ($checkResult->num_rows === 0) {
-        echo json_encode(['success' => false, 'message' => 'Task does not fit within any existing time range.']);
-        exit;
-    }
-
-    $affected_log_id = $checkResult->fetch_assoc()['id'];
-    $checkStmt->close();
-}
-
-// ===============================
-// 6️⃣ FALLBACK CONTEXT: nearest log if no affected_log_id
-// ===============================
-if (empty($affected_log_id)) {
-    $findLogStmt = $conn->prepare("
-        SELECT id 
-        FROM task_logs 
-        WHERE user_id = ? AND date = ? 
-        ORDER BY ABS(TIMESTAMPDIFF(SECOND, start_time, ?)) ASC 
-        LIMIT 1
-    ");
-    $findLogStmt->bind_param("iss", $user_id, $date, $start_time);
-    $findLogStmt->execute();
-    $logResult = $findLogStmt->get_result();
-    if ($logRow = $logResult->fetch_assoc()) {
-        $affected_log_id = $logRow['id'];
-    }
-    $findLogStmt->close();
-}
-
-// ===============================
-// 7️⃣ INSERT TASK REQUEST
-// ===============================
-$stmt = $conn->prepare("
-    INSERT INTO task_insertion_requests 
-    (request_uid, user_id, date, work_mode_id, task_description_id, start_time, end_time, reason, status, created_at, affected_log_id)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Pending', NOW(), ?)
-");
-$stmt->bind_param(
-    "sisiisssi",
-    $request_uid,
-    $user_id,
-    $date,
-    $work_mode_id,
-    $task_description_id,
-    $start_time,
-    $end_time,
-    $reason,
-    $affected_log_id
-);
-
-if ($stmt->execute()) {
-    echo json_encode(['success' => true, 'message' => 'Task insertion request submitted successfully.']);
-} else {
-    echo json_encode(['success' => false, 'message' => 'Failed to submit task insertion request.']);
-}
-
-$stmt->close();
-$conn->close();
-?>*/
-
-//FOR TESTING (WORKING)
-/*
-require '../connection_db.php';
-session_start();
-header('Content-Type: application/json');
-
-// ===============================
-// 1️⃣ AUTH CHECK
-// ===============================
-if (!isset($_SESSION['user_id'])) {
-    echo json_encode(['success' => false, 'message' => 'User not authenticated.']);
-    exit;
-}
-
-$user_id = $_SESSION['user_id'];
-$request_uid = "REQ-" . strtoupper(bin2hex(random_bytes(6)));
-
-// ===============================
-// 2️⃣ INPUT VALIDATION
-// ===============================
-$date = $_POST['date'] ?? null;
-$work_mode_id = $_POST['work_mode_id'] ?? null;
-$task_description_id = $_POST['task_description_id'] ?? null;
-$start_time_input = $_POST['start_time'] ?? null;
-$end_time_input = $_POST['end_time'] ?? null; // optional for first task
-$reason = trim($_POST['reason'] ?? '');
-
-if (!$date || !$work_mode_id || !$task_description_id || !$start_time_input || !$reason) {
-    echo json_encode(['success' => false, 'message' => 'Please complete all required fields.']);
-    exit;
-}
-
-// ===============================
-// 2️⃣b Combine date + time for DATETIME
-// ===============================
-$start_time = $date . ' ' . $start_time_input . ':00';
-$end_time = (!empty($end_time_input)) ? $date . ' ' . $end_time_input . ':00' : null;
-
-// ===============================
-// 3️⃣ FETCH TASK DESCRIPTION TEXT
-// ===============================
-$taskDescQuery = $conn->prepare("SELECT description FROM task_descriptions WHERE id = ?");
-$taskDescQuery->bind_param("i", $task_description_id);
-$taskDescQuery->execute();
-$taskDescResult = $taskDescQuery->get_result()->fetch_assoc();
-$taskDescQuery->close();
-$task_text = strtolower($taskDescResult['description'] ?? '');
-
-// ===============================
-// 4️⃣ FETCH EXISTING RANGE
-// ===============================
-$rangeQuery = "SELECT MIN(start_time) AS earliest, MAX(end_time) AS latest 
-               FROM task_logs 
-               WHERE user_id = ? AND date = ?";
-$rangeStmt = $conn->prepare($rangeQuery);
-$rangeStmt->bind_param("is", $user_id, $date);
-$rangeStmt->execute();
-$rangeResult = $rangeStmt->get_result();
-$rangeRow = $rangeResult->fetch_assoc();
-$rangeStmt->close();
-
-$earliest = $rangeRow['earliest'] ?? null;
-$latest = $rangeRow['latest'] ?? null;
-
-// ===============================
-// 5️⃣ CASE HANDLING
-// ===============================
-$affected_log_id = null;
-
-// 🟩 CASE A: End Shift — no end_time required
-if (strpos($task_text, 'end shift') !== false) {
-    $end_time = null; // enforce NULL
-}
-
-// 🟩 CASE B: Forgot First Task (optional end_time)
-else if ($earliest && strtotime($start_time) < strtotime($earliest)) {
-    // optional end_time, system will calculate on approval
-    $end_time = $end_time ?: null;
-}
-
-// 🟩 CASE C: In-Between Task (normal insertion)
-else {
-    if (empty($end_time)) {
-        echo json_encode(['success' => false, 'message' => 'End time is required for in-between task insertions.']);
-        exit;
-    }
-
-    if (strtotime($start_time) >= strtotime($end_time)) {
-        echo json_encode(['success' => false, 'message' => 'Start time must be earlier than end time.']);
-        exit;
-    }
-
-    // Check if it fits fully inside an existing task log
-    $containerQuery = "
-        SELECT id FROM task_logs
-        WHERE user_id = ? AND date = ?
-          AND start_time <= ? AND end_time >= ?
-        LIMIT 1
-    ";
-    $checkStmt = $conn->prepare($containerQuery);
-    $checkStmt->bind_param("isss", $user_id, $date, $start_time, $end_time);
-    $checkStmt->execute();
-    $checkResult = $checkStmt->get_result();
-
-    if ($checkResult->num_rows === 0) {
-        echo json_encode(['success' => false, 'message' => 'Task does not fit within any existing time range.']);
-        exit;
-    }
-
-    $affected_log_id = $checkResult->fetch_assoc()['id'];
-    $checkStmt->close();
-}
-
-// ===============================
-// 6️⃣ FALLBACK CONTEXT: nearest log if no affected_log_id
-// ===============================
-if (empty($affected_log_id)) {
-    $findLogStmt = $conn->prepare("
-        SELECT id 
-        FROM task_logs 
-        WHERE user_id = ? AND date = ? 
-        ORDER BY ABS(TIMESTAMPDIFF(SECOND, start_time, ?)) ASC 
-        LIMIT 1
-    ");
-    $findLogStmt->bind_param("iss", $user_id, $date, $start_time);
-    $findLogStmt->execute();
-    $logResult = $findLogStmt->get_result();
-    if ($logRow = $logResult->fetch_assoc()) {
-        $affected_log_id = $logRow['id'];
-    }
-    $findLogStmt->close();
-}
-
-// ===============================
-// 7️⃣ INSERT TASK REQUEST
-// ===============================
-$stmt = $conn->prepare("
-    INSERT INTO task_insertion_requests 
-    (request_uid, user_id, date, work_mode_id, task_description_id, start_time, end_time, reason, status, created_at, affected_log_id)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Pending', NOW(), ?)
-");
-$stmt->bind_param(
-    "sisiisssi",
-    $request_uid,
-    $user_id,
-    $date,
-    $work_mode_id,
-    $task_description_id,
-    $start_time,
-    $end_time,
-    $reason,
-    $affected_log_id
-);
-
-if ($stmt->execute()) {
-    echo json_encode(['success' => true, 'message' => 'Task insertion request submitted successfully.']);
-} else {
-    echo json_encode(['success' => false, 'message' => 'Failed to submit task insertion request.']);
-}
-
-$stmt->close();
-$conn->close();
-?>*/
-
-//ARCHIVE AWARE TESTING VERSION (WORKING)
-/*
-require '../connection_db.php';
-session_start();
-header('Content-Type: application/json');
-
-// ===============================
-// 1️⃣ AUTH CHECK
-// ===============================
-if (!isset($_SESSION['user_id'])) {
-    echo json_encode(['success' => false, 'message' => 'User not authenticated.']);
-    exit;
-}
-
-$user_id = $_SESSION['user_id'];
-$request_uid = "REQ-" . strtoupper(bin2hex(random_bytes(6)));
-
-// ===============================
-// 2️⃣ INPUT VALIDATION
-// ===============================
-$date = $_POST['date'] ?? null;
-$work_mode_id = $_POST['work_mode_id'] ?? null;
-$task_description_id = $_POST['task_description_id'] ?? null;
-$start_time_input = $_POST['start_time'] ?? null;
-$end_time_input = $_POST['end_time'] ?? null; // optional
-$reason = trim($_POST['reason'] ?? '');
-
-if (!$date || !$work_mode_id || !$task_description_id || !$start_time_input || !$reason) {
-    echo json_encode(['success' => false, 'message' => 'Please complete all required fields.']);
-    exit;
-}
-
-// ===============================
-// 2️⃣b Combine date + time for DATETIME
-// ===============================
-$start_time = $date . ' ' . $start_time_input . ':00';
-$end_time = (!empty($end_time_input)) ? $date . ' ' . $end_time_input . ':00' : null;
-
-// ===============================
-// 3️⃣ FETCH TASK DESCRIPTION TEXT
-// ===============================
-$taskDescQuery = $conn->prepare("SELECT description FROM task_descriptions WHERE id = ?");
-$taskDescQuery->bind_param("i", $task_description_id);
-$taskDescQuery->execute();
-$taskDescResult = $taskDescQuery->get_result()->fetch_assoc();
-$taskDescQuery->close();
-$task_text = strtolower($taskDescResult['description'] ?? '');
-
-// ===============================
-// 3️⃣b DETERMINE IF ARCHIVED MONTH
-// ===============================
-$isArchivedMonth = false;
-$checkArchive = $conn->prepare("
-    SELECT COUNT(*) AS cnt 
-    FROM task_logs_archive 
-    WHERE user_id = ? 
-      AND MONTH(archived_month) = MONTH(?) 
-      AND YEAR(archived_month) = YEAR(?)
-");
-$checkArchive->bind_param("iss", $user_id, $date, $date);
-$checkArchive->execute();
-$checkResult = $checkArchive->get_result()->fetch_assoc();
-$checkArchive->close();
-
-if ($checkResult && $checkResult['cnt'] > 0) {
-    $isArchivedMonth = true;
-}
-
-$table = $isArchivedMonth ? "task_logs_archive" : "task_logs";
-
-// ===============================
-// 4️⃣ FETCH EXISTING RANGE
-// ===============================
-$rangeQuery = "SELECT MIN(start_time) AS earliest, MAX(end_time) AS latest 
-               FROM {$table} 
-               WHERE user_id = ? AND date = ?";
-$rangeStmt = $conn->prepare($rangeQuery);
-$rangeStmt->bind_param("is", $user_id, $date);
-$rangeStmt->execute();
-$rangeResult = $rangeStmt->get_result();
-$rangeRow = $rangeResult->fetch_assoc();
-$rangeStmt->close();
-
-$earliest = $rangeRow['earliest'] ?? null;
-$latest = $rangeRow['latest'] ?? null;
-
-// ===============================
-// 🔹 FETCH PREVIOUS & NEXT TASK
-// ===============================
-$gapQuery = $conn->prepare("
-    SELECT id, start_time, end_time
-    FROM {$table}
-    WHERE user_id = ?
-      AND date = ?
-      AND start_time > ?
-    ORDER BY start_time ASC
-    LIMIT 1
-");
-$gapQuery->bind_param("iss", $user_id, $date, $start_time);
-$gapQuery->execute();
-$nextTask = $gapQuery->get_result()->fetch_assoc();
-$gapQuery->close();
-
-$prevQuery = $conn->prepare("
-    SELECT id, start_time, end_time
-    FROM {$table}
-    WHERE user_id = ?
-      AND date = ?
-      AND end_time <= ?
-    ORDER BY end_time DESC
-    LIMIT 1
-");
-$prevQuery->bind_param("iss", $user_id, $date, $start_time);
-$prevQuery->execute();
-$prevTask = $prevQuery->get_result()->fetch_assoc();
-$prevQuery->close();
-
-
-// ===============================
-// 5️⃣ CASE HANDLING
-// ===============================
-$affected_log_id = null;
-
-// 🟩 CASE A: End Shift — no end_time required
-if (strpos($task_text, 'end shift') !== false) {
-    $end_time = null; // enforce NULL
-}
-
-// 🟩 CASE B: Forgot First Task
-else if ($earliest && strtotime($start_time) < strtotime($earliest)) {
-    $end_time = $end_time ?: null;
-}
-
-// 🟨 CASE C: Gap Between Two Tasks
-if ($prevTask && $nextTask) {
-
-    if (
-        strtotime($start_time) >= strtotime($prevTask['end_time']) &&
-        strtotime($end_time) <= strtotime($nextTask['start_time'])
-    ) {
-
-        // Valid gap insertion
-        $affected_log_id = $prevTask['id']; // anchor to previous task
-    }
-}
-
-
-// 🟩 CASE C: In-Between Task
-else {
-    if (empty($end_time)) {
-        echo json_encode(['success' => false, 'message' => 'End time is required for in-between task insertions.']);
-        exit;
-    }
-
-    if (strtotime($start_time) >= strtotime($end_time)) {
-        echo json_encode(['success' => false, 'message' => 'Start time must be earlier than end time.']);
-        exit;
-    }
-
-    // check container
-    $containerQuery = "
-        SELECT id FROM {$table}
-        WHERE user_id = ? AND date = ?
-          AND start_time <= ? AND end_time >= ?
-        LIMIT 1
-    ";
-    $checkStmt = $conn->prepare($containerQuery);
-    $checkStmt->bind_param("isss", $user_id, $date, $start_time, $end_time);
-    $checkStmt->execute();
-    $checkResult = $checkStmt->get_result();
-
-    if ($checkResult->num_rows === 0) {
-        echo json_encode(['success' => false, 'message' => 'Task does not fit within any existing time range.']);
-        exit;
-    }
-
-    $affected_log_id = $checkResult->fetch_assoc()['id'];
-    $checkStmt->close();
-}
-
-// ===============================
-// 6️⃣ FALLBACK CONTEXT
-// ===============================
-if (empty($affected_log_id)) {
-    $findLogStmt = $conn->prepare("
-        SELECT id 
-        FROM {$table}
-        WHERE user_id = ? AND date = ? 
-        ORDER BY ABS(TIMESTAMPDIFF(SECOND, start_time, ?)) ASC 
-        LIMIT 1
-    ");
-    $findLogStmt->bind_param("iss", $user_id, $date, $start_time);
-    $findLogStmt->execute();
-    $logResult = $findLogStmt->get_result();
-    if ($logRow = $logResult->fetch_assoc()) {
-        $affected_log_id = $logRow['id'];
-    }
-    $findLogStmt->close();
-}
-
-// ===============================
-// 7️⃣ INSERT TASK REQUEST
-// ===============================
-$stmt = $conn->prepare("
-    INSERT INTO task_insertion_requests 
-    (request_uid, user_id, date, work_mode_id, task_description_id, start_time, end_time, reason, status, created_at, affected_log_id)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Pending', NOW(), ?)
-");
-$stmt->bind_param(
-    "sisiisssi",
-    $request_uid,
-    $user_id,
-    $date,
-    $work_mode_id,
-    $task_description_id,
-    $start_time,
-    $end_time,
-    $reason,
-    $affected_log_id
-);
-
-if ($stmt->execute()) {
-    echo json_encode(['success' => true, 'message' => 'Task insertion request submitted successfully.']);
-} else {
-    echo json_encode(['success' => false, 'message' => 'Failed to submit task insertion request.']);
-}
-
-$stmt->close();
-$conn->close();
-*/
-
-// ARCHIVE AWARE TESTING VERSION (FULL PATCHED)
-require '../connection_db.php';
-session_start();
-header('Content-Type: application/json');
-
-// ===============================
-// 1️⃣ AUTH CHECK
-// ===============================
 if (!isset($_SESSION['user_id'])) {
     echo json_encode(['success' => false, 'message' => 'User not authenticated.']);
     exit;
 }
 
 $user_id = (int)$_SESSION['user_id'];
-$request_uid = "REQ-" . strtoupper(bin2hex(random_bytes(6)));
+$request_uid = 'REQ-' . strtoupper(bin2hex(random_bytes(6)));
 
-// ===============================
-// 2️⃣ INPUT VALIDATION
-// ===============================
-$date = $_POST['date'] ?? null;
-$work_mode_id = $_POST['work_mode_id'] ?? null;
-$task_description_id = $_POST['task_description_id'] ?? null;
-$start_time_input = $_POST['start_time'] ?? null;
-$end_time_input = $_POST['end_time'] ?? null; // optional
-$reason = trim($_POST['reason'] ?? '');
+$date                  = $_POST['date'] ?? null;
+$work_mode_id          = $_POST['work_mode_id'] ?? null;
+$task_description_id   = $_POST['task_description_id'] ?? null;
+$start_time_input      = trim($_POST['start_time'] ?? '');
+$end_time_input        = trim($_POST['end_time'] ?? '');
+$reason                = trim($_POST['reason'] ?? '');
 
 if (!$date || !$work_mode_id || !$task_description_id || !$start_time_input || !$reason) {
     echo json_encode(['success' => false, 'message' => 'Please complete all required fields.']);
     exit;
 }
 
-// ===============================
-// 2️⃣b Combine date + time for DATETIME
-// ===============================
-/*
-$start_time = $date . ' ' . $start_time_input . ':00';
-$end_time   = (!empty($end_time_input)) ? $date . ' ' . $end_time_input . ':00' : null;
-*/
-// Store TIME (minute-locked), not DATETIME
-$start_time = $start_time_input . ':00';
-$end_time   = (!empty($end_time_input)) ? ($end_time_input . ':00') : null;
-
-// end_date resolved after earliest-log lookup (forgot-first uses calendar date from first tag)
-$end_date = null;
-
-
-// ===============================
-// 3️⃣ FETCH TASK DESCRIPTION TEXT
-// ===============================
-$taskDescQuery = $conn->prepare("SELECT description FROM task_descriptions WHERE id = ?");
-$taskDescQuery->bind_param("i", $task_description_id);
-$taskDescQuery->execute();
-$taskDescResult = $taskDescQuery->get_result()->fetch_assoc();
-$taskDescQuery->close();
-
-$task_text = strtolower($taskDescResult['description'] ?? '');
-
-// ===============================
-// 3️⃣b DETERMINE IF ARCHIVED MONTH
-// ===============================
-$isArchivedMonth = false;
-
-$checkArchive = $conn->prepare("
-    SELECT COUNT(*) AS cnt 
-    FROM task_logs_archive 
-    WHERE user_id = ? 
-      AND MONTH(archived_month) = MONTH(?) 
-      AND YEAR(archived_month) = YEAR(?)
-");
-$checkArchive->bind_param("iss", $user_id, $date, $date);
-$checkArchive->execute();
-$checkResult = $checkArchive->get_result()->fetch_assoc();
-$checkArchive->close();
-
-if ($checkResult && (int)$checkResult['cnt'] > 0) {
-    $isArchivedMonth = true;
+function normalizeTime(?string $t): ?string
+{
+    if ($t === null) return null;
+    $t = trim($t);
+    if ($t === '' || $t === '--') return null;
+    if (preg_match('/^\d{2}:\d{2}$/', $t)) return $t . ':00';
+    if (preg_match('/^\d{2}:\d{2}:\d{2}$/', $t)) return substr($t, 0, 5) . ':00';
+    return null;
 }
 
-$table = $isArchivedMonth ? "task_logs_archive" : "task_logs";
+function addDays(string $date, int $days): string
+{
+    return date('Y-m-d', strtotime($date . ' ' . ($days >= 0 ? '+' : '') . $days . ' day'));
+}
 
-// ===============================
-// 🔹 FIND CURRENT OPEN TASK (end_time IS NULL)
-// This is the active/unfinished task for that day.
-// ===============================
-$openTask = null;
-$openStmt = $conn->prepare("
-    SELECT id, start_time
-    FROM {$table}
+function makeDT(string $date, string $time): DateTime
+{
+    return new DateTime($date . ' ' . $time, new DateTimeZone('Asia/Manila'));
+}
+
+function diffMinutes(DateTime $a, DateTime $b): int
+{
+    return max(0, intdiv($b->getTimestamp() - $a->getTimestamp(), 60));
+}
+
+function durationString(DateTime $a, DateTime $b): string
+{
+    $mins = diffMinutes($a, $b);
+    return sprintf('%02d:%02d:00', intdiv($mins, 60), $mins % 60);
+}
+
+$start_time = normalizeTime($start_time_input);
+$end_time   = normalizeTime($end_time_input);
+
+if (!$start_time) {
+    echo json_encode(['success' => false, 'message' => 'Invalid start time.']);
+    exit;
+}
+
+if ($end_time_input !== '' && !$end_time) {
+    echo json_encode(['success' => false, 'message' => 'Invalid end time.']);
+    exit;
+}
+
+// Fetch description.
+$taskStmt = $conn->prepare('SELECT description FROM task_descriptions WHERE id = ? LIMIT 1');
+$taskStmt->bind_param('i', $task_description_id);
+$taskStmt->execute();
+$taskRow = $taskStmt->get_result()->fetch_assoc();
+$taskStmt->close();
+
+$task_text = strtolower(trim($taskRow['description'] ?? ''));
+$isEndShift = ((int)$task_description_id === 11) || strpos($task_text, 'end shift') !== false;
+
+if ($isEndShift) {
+    // End Shift does not use a request end time.
+    $end_time = null;
+}
+
+// Load the shift's existing logs.  We intentionally use task_logs here because
+// the approval process also operates on task_logs.
+$logsStmt = $conn->prepare('
+    SELECT *
+    FROM task_logs
     WHERE user_id = ? AND work_date = ?
-      AND end_time IS NULL
-    ORDER BY start_time DESC
-    LIMIT 1
-");
-$openStmt->bind_param("is", $user_id, $date);
-$openStmt->execute();
-$openTask = $openStmt->get_result()->fetch_assoc();
-$openStmt->close();
+    ORDER BY id ASC
+');
+$logsStmt->bind_param('is', $user_id, $date);
+$logsStmt->execute();
+$logs = $logsStmt->get_result()->fetch_all(MYSQLI_ASSOC);
+$logsStmt->close();
 
-$isEndShift = (strpos($task_text, 'end shift') !== false);
+// Determine call_time from the shift.
+$call_time = null;
+foreach ($logs as $log) {
+    if (!empty($log['call_time'])) {
+        $call_time = normalizeTime($log['call_time']);
+        break;
+    }
+}
+$call_time = $call_time ?: '00:00:00';
 
-// ===============================
-// 🔹 AUTO-INFER END TIME (END SHIFT STYLE FOR ANY TAG)
-// If end_time not provided:
-// 1) If not End Shift → try infer end_time = next task start_time
-// 2) If no next task → allow only if there's an open task that started before start_time
-//    In that case: end_time remains NULL and affected_log_id anchors to open task.
-// ===============================
-if (empty($end_time_input) && !$isEndShift) {
+// Convert a task row into a real chronological segment.
+$segments = [];
+foreach ($logs as $log) {
+    $st = normalizeTime($log['start_time'] ?? null);
+    if (!$st) continue;
 
-    // Find the next task after this start_time
-    $nextStmt = $conn->prepare("
-        SELECT start_time
-        FROM {$table}
-        WHERE user_id = ? AND work_date = ?
-          AND start_time > ?
-        ORDER BY start_time ASC
-        LIMIT 1
-    ");
-    $nextStmt->bind_param("iss", $user_id, $date, $start_time);
-    $nextStmt->execute();
-    $nextRow = $nextStmt->get_result()->fetch_assoc();
-    $nextStmt->close();
+    $sd = !empty($log['date']) ? $log['date'] : $date;
+    $startDT = makeDT($sd, $st);
 
-    if ($nextRow && !empty($nextRow['start_time'])) {
-        // ✅ Normal inference: end_time becomes next task start_time
-        $end_time = $nextRow['start_time'];
-    } else {
-        // ✅ No next task: allow if splitting an OPEN task
-        if ($openTask && !empty($openTask['start_time']) && strtotime($openTask['start_time']) < strtotime($start_time)) {
-            // Keep end_time NULL -> inserted task becomes new "open" task on approval
-            $end_time = null;
+    $et = normalizeTime($log['end_time'] ?? null);
+    if (!$et) {
+        $segments[] = [
+            'log' => $log,
+            'open' => true,
+            'startDT' => $startDT,
+            'endDT' => null
+        ];
+        continue;
+    }
 
-            // Anchor affected_log_id to the open task so approval can close it at start_time
-            $affected_log_id = (int)$openTask['id'];
+    $ed = !empty($log['end_date']) ? $log['end_date'] : $sd;
+    if ($ed === $sd && $et < $st) {
+        $ed = addDays($sd, 1);
+    }
+
+    $endDT = makeDT($ed, $et);
+    if ($endDT <= $startDT) continue;
+
+    $segments[] = [
+        'log' => $log,
+        'open' => false,
+        'startDT' => $startDT,
+        'endDT' => $endDT
+    ];
+}
+
+usort($segments, function ($a, $b) {
+    $cmp = $a['startDT']->getTimestamp() <=> $b['startDT']->getTimestamp();
+    if ($cmp !== 0) return $cmp;
+    return ((int)$a['log']['id']) <=> ((int)$b['log']['id']);
+});
+
+// =========================================================
+// RESOLVE REQUEST START DATE ADAPTIVELY
+// =========================================================
+//
+// IMPORTANT:
+//
+// Do NOT decide the calendar date using call_time alone.
+//
+// The same shift can contain:
+//     Sep 21 14:37
+//     Sep 21 15:00
+//     ...
+//     Sep 22 00:35
+//
+// Therefore the submitted TIME must be tested against
+// both possible calendar dates:
+//
+//     work_date
+//     work_date + 1 day
+//
+// We choose the date that places the request correctly
+// in the current chronological shift timeline.
+// =========================================================
+
+$startCandidates = [];
+
+$startCandidates[] = makeDT(
+    $date,
+    $start_time
+);
+
+$startCandidates[] = makeDT(
+    addDays($date, 1),
+    $start_time
+);
+
+
+// ---------------------------------------------------------
+// Determine which candidate belongs to this shift.
+// ---------------------------------------------------------
+
+$bestCandidate = null;
+$bestScore = PHP_INT_MAX;
+
+foreach ($startCandidates as $candidate) {
+
+    /*
+     * Score 0:
+     * Candidate is inside an existing task.
+     *
+     * This is the strongest possible match.
+     */
+    foreach ($segments as $seg) {
+
+        if ($seg['open']) {
+
+            if ($candidate >= $seg['startDT']) {
+
+                $score = 0;
+
+                if ($score < $bestScore) {
+                    $bestCandidate = clone $candidate;
+                    $bestScore = $score;
+                }
+            }
+
+            continue;
+        }
+
+        if (
+            $candidate >= $seg['startDT'] &&
+            $candidate < $seg['endDT']
+        ) {
+
+            $score = 0;
+
+            if ($score < $bestScore) {
+                $bestCandidate = clone $candidate;
+                $bestScore = $score;
+            }
+        }
+    }
+
+
+    /*
+     * Score 1:
+     * Candidate is in a chronological gap between tasks.
+     */
+    if ($bestScore > 0) {
+
+        $previous = null;
+        $next = null;
+
+        foreach ($segments as $seg) {
+
+            if (
+                !$seg['open'] &&
+                $seg['endDT'] <= $candidate
+            ) {
+
+                if (
+                    $previous === null ||
+                    $seg['endDT'] > $previous['endDT']
+                ) {
+                    $previous = $seg;
+                }
+            }
+
+            if (
+                $seg['startDT'] > $candidate
+            ) {
+
+                if (
+                    $next === null ||
+                    $seg['startDT'] < $next['startDT']
+                ) {
+                    $next = $seg;
+                }
+            }
+        }
+
+        /*
+         * A candidate is a valid gap position if:
+         *
+         * previous task ends before/equal to it
+         * AND
+         * next task starts after it.
+         */
+        if (
+            $previous !== null &&
+            $next !== null &&
+            $previous['endDT'] <= $candidate &&
+            $candidate < $next['startDT']
+        ) {
+
+            $score = 1;
+
+            if ($score < $bestScore) {
+                $bestCandidate = clone $candidate;
+                $bestScore = $score;
+            }
+        }
+    }
+}
+
+
+// ---------------------------------------------------------
+// If there are no existing tasks/gaps that determine the
+// date, fall back to the shift call-time rule.
+// ---------------------------------------------------------
+
+if ($bestCandidate === null) {
+
+    $fallbackDate =
+        ($start_time < $call_time)
+        ? addDays($date, 1)
+        : $date;
+
+    $bestCandidate = makeDT(
+        $fallbackDate,
+        $start_time
+    );
+}
+
+
+$reqStartDT = $bestCandidate;
+$start_date_req = $reqStartDT->format('Y-m-d');
+
+// Find the current task segment containing the requested start.
+$affected_log_id = null;
+$container = null;
+
+foreach ($segments as $seg) {
+    if ($seg['open']) {
+        if ($reqStartDT >= $seg['startDT']) {
+            $affected_log_id = (int)$seg['log']['id'];
+            $container = $seg;
+        }
+        continue;
+    }
+
+    if ($reqStartDT >= $seg['startDT'] && $reqStartDT < $seg['endDT']) {
+        $affected_log_id = (int)$seg['log']['id'];
+        $container = $seg;
+        break;
+    }
+}
+
+// =========================================================
+// FIND NEXT CHRONOLOGICAL TAG / END SHIFT
+// =========================================================
+//
+// For a NULL-end request:
+//
+// 1. Prefer the next real task.
+// 2. If there is no later task, use End Shift as the
+//    chronological boundary of the shift.
+//
+// End Shift has zero duration, so it is not included in
+// $segments. We therefore detect it separately.
+// =========================================================
+
+$nextTask = null;
+$endShiftBoundary = null;
+
+
+// ---------------------------------------------------------
+// 1. Find next real task
+// ---------------------------------------------------------
+
+foreach ($segments as $seg) {
+
+    if ($seg['startDT'] > $reqStartDT) {
+
+        $nextTask = $seg;
+
+        break;
+    }
+}
+
+
+// ---------------------------------------------------------
+// 2. Find End Shift separately
+// ---------------------------------------------------------
+
+foreach ($logs as $log) {
+
+    $logTaskDescriptionId = (int)($log['task_description_id'] ?? 0);
+
+    $logDescription = '';
+
+    if ($logTaskDescriptionId > 0) {
+
+        $descCheck = $conn->prepare("
+            SELECT description
+            FROM task_descriptions
+            WHERE id = ?
+            LIMIT 1
+        ");
+
+        $descCheck->bind_param(
+            "i",
+            $logTaskDescriptionId
+        );
+
+        $descCheck->execute();
+
+        $descCheckRow =
+            $descCheck->get_result()->fetch_assoc();
+
+        $descCheck->close();
+
+        $logDescription =
+            strtolower(
+                trim(
+                    $descCheckRow['description'] ?? ''
+                )
+            );
+    }
+
+
+    $logIsEndShift =
+        ($logTaskDescriptionId === 11) ||
+        strpos($logDescription, 'end shift') !== false;
+
+
+    if (!$logIsEndShift) {
+        continue;
+    }
+
+
+    $endShiftTime =
+        normalizeTime(
+            $log['start_time'] ?? null
+        );
+
+    if (!$endShiftTime) {
+        continue;
+    }
+
+
+    $endShiftDate =
+        !empty($log['date'])
+        ? $log['date']
+        : $date;
+
+
+    $candidateEndShift =
+        makeDT(
+            $endShiftDate,
+            $endShiftTime
+        );
+
+
+    /*
+     * If the stored End Shift date is somehow still
+     * the work date but its time is earlier than the
+     * shift's first chronological task, allow the
+     * next calendar day.
+     */
+    if (
+        $candidateEndShift <= $reqStartDT &&
+        $endShiftTime < $start_time
+    ) {
+
+        $candidateEndShift =
+            makeDT(
+                addDays($endShiftDate, 1),
+                $endShiftTime
+            );
+    }
+
+
+    /*
+     * End Shift must be AFTER the requested start.
+     */
+    if ($candidateEndShift <= $reqStartDT) {
+        continue;
+    }
+
+
+    /*
+     * Keep the earliest valid End Shift boundary.
+     */
+    if (
+        $endShiftBoundary === null ||
+        $candidateEndShift < $endShiftBoundary
+    ) {
+
+        $endShiftBoundary =
+            $candidateEndShift;
+    }
+}
+
+// End Shift is always a point event.  Its calendar date follows the shift timeline.
+if ($isEndShift) {
+    // If there is a previous task with an end, End Shift belongs at that end.
+    if ($nextTask && $nextTask['startDT'] > $reqStartDT) {
+        // Keep the user-selected start if it is valid; otherwise normal validation below applies.
+    }
+
+    // For an End Shift entered at a post-midnight time, use the next-day date.
+    $start_date_req = ($start_time < $call_time) ? addDays($date, 1) : $date;
+    $reqStartDT = makeDT($start_date_req, $start_time);
+
+    // Close an open task at End Shift, if one exists.
+    foreach ($segments as $seg) {
+        if ($seg['open'] && $reqStartDT >= $seg['startDT']) {
+            $affected_log_id = (int)$seg['log']['id'];
+            break;
+        }
+    }
+
+    $end_date = $start_date_req;
+} else {
+    // Explicit end: build its calendar date using the request/container context.
+    if ($end_time !== null) {
+        if ($container && !$container['open'] && $end_time < $start_time) {
+            // Explicit rollover inside an overnight container.
+            $end_date = addDays($reqStartDT->format('Y-m-d'), 1);
+        } elseif ($container && !$container['open'] && $end_time >= $start_time) {
+            $end_date = $reqStartDT->format('Y-m-d');
         } else {
+            $end_date = ($end_time < $start_time)
+                ? addDays($reqStartDT->format('Y-m-d'), 1)
+                : $reqStartDT->format('Y-m-d');
+        }
+
+        $reqEndDT = makeDT($end_date, $end_time);
+
+        // An explicit end must not pass beyond the containing closed task.
+        if ($container && !$container['open'] && $reqEndDT > $container['endDT']) {
             echo json_encode([
                 'success' => false,
-                'message' => 'End time is required because there is no next task to infer from, and no open task exists to split.'
+                'message' => 'End time exceeds the task/shift boundary. The inserted task must remain within the current shift segment.'
             ]);
+            exit;
+        }
+
+        if ($reqEndDT <= $reqStartDT) {
+            echo json_encode(['success' => false, 'message' => 'Start time must be earlier than end time.']);
+            exit;
+        }
+    } else {
+
+        // =====================================================
+        // NULL END
+        // =====================================================
+        //
+        // Priority:
+        //
+        // 1. Next actual task
+        // 2. End Shift boundary
+        // 3. Remain open only if the current task itself
+        //    is genuinely open and there is no boundary.
+        // =====================================================
+
+        if ($nextTask) {
+
+            // Normal case:
+            // use the next chronological task's start.
+
+            $reqEndDT =
+                clone $nextTask['startDT'];
+
+            $end_date =
+                $reqEndDT->format('Y-m-d');
+        } elseif ($endShiftBoundary) {
+
+            // No later task exists, but End Shift does.
+            //
+            // Therefore the inserted task consumes the
+            // remaining time up to End Shift.
+
+            $reqEndDT =
+                clone $endShiftBoundary;
+
+            $end_date =
+                $reqEndDT->format('Y-m-d');
+        } elseif ($container && $container['open']) {
+
+            // No next task and no End Shift boundary.
+            // Keep the inserted task open.
+
+            $reqEndDT = null;
+            $end_date = null;
+        } else {
+
+            echo json_encode([
+                'success' => false,
+                'message' =>
+                'Unable to determine the end time. No later task or End Shift boundary exists.'
+            ]);
+
             exit;
         }
     }
 }
 
-// ===============================
-// 4️⃣ FETCH EXISTING RANGE
-// ===============================
-$rangeQuery = "SELECT MIN(start_time) AS earliest, MAX(end_time) AS latest 
-               FROM {$table} 
-               WHERE user_id = ? AND work_date = ?";
-$rangeStmt = $conn->prepare($rangeQuery);
-$rangeStmt->bind_param("is", $user_id, $date);
-$rangeStmt->execute();
-$rangeRow = $rangeStmt->get_result()->fetch_assoc();
-$rangeStmt->close();
+// =========================================================
+// VALIDATE THAT THE INSERTION BELONGS TO THE SHIFT
+// =========================================================
+//
+// A request is valid when:
+//
+// 1. It is inside an existing task
+//    -> $affected_log_id exists
+//
+// OR
+//
+// 2. It is between existing chronological tasks
+//    -> $nextTask exists
+//
+// OR
+//
+// 3. It starts after the last task but before End Shift
+//    -> $endShiftBoundary exists
+//
+// The third case is important for:
+//
+//     Sep 21 15:00 -> 16:00
+//     Sep 21 16:00 -> Sep 22 00:35   <-- new task
+//     Sep 22 00:35 -> 00:35          <-- End Shift
+//
+// =========================================================
 
-$earliest = $rangeRow['earliest'] ?? null;
-
-// Calendar date of the first tagged task on this shift (for forgot-first inserts)
-$earliestLogDate = null;
-if ($earliest) {
-    $earliestDateStmt = $conn->prepare("
-        SELECT date
-        FROM {$table}
-        WHERE user_id = ? AND work_date = ?
-        ORDER BY start_time ASC, id ASC
-        LIMIT 1
-    ");
-    $earliestDateStmt->bind_param('is', $user_id, $date);
-    $earliestDateStmt->execute();
-    $earliestLogDate = $earliestDateStmt->get_result()->fetch_assoc()['date'] ?? null;
-    $earliestDateStmt->close();
-}
-
-$isForgotFirstTask = $earliest && (strtotime($start_time) < strtotime($earliest));
-
-// end_date: forgot-first uses the same calendar date as the first existing tag
-if (!empty($end_time)) {
-    if ($isForgotFirstTask) {
-        $end_date = $earliestLogDate ?: $date;
-    } else {
-        $end_date = $date;
-    }
-}
-
-// ===============================
-// 5️⃣ CASE HANDLING
-// ===============================
-// NOTE: do NOT reset this later; inference may set it
-if (!isset($affected_log_id)) $affected_log_id = null;
-
-
-// 🟩 CASE A: End Shift — no end_time required
-if ($isEndShift) {
-    $end_time = null;
-}
-
-// 🟩 CASE B: Forgot First Task (start_time earlier than earliest task)
-if ($earliest && strtotime($start_time) < strtotime($earliest)) {
-    // End time optional here (already inferred above if user left blank)
-    // Nothing else required
-}
-
-// ===============================
-// 🔹 FETCH PREVIOUS & NEXT TASK (FOR GAP DETECTION)
-// ===============================
-$nextTask = null;
-$prevTask = null;
-
-// Next task after start_time
-$gapNextStmt = $conn->prepare("
-    SELECT id, start_time, end_time
-    FROM {$table}
-    WHERE user_id = ? AND work_date = ?
-      AND start_time > ?
-    ORDER BY start_time ASC
-    LIMIT 1
-");
-$gapNextStmt->bind_param("iss", $user_id, $date, $start_time);
-$gapNextStmt->execute();
-$nextTask = $gapNextStmt->get_result()->fetch_assoc();
-$gapNextStmt->close();
-
-// Previous task that ends on/before start_time
-$gapPrevStmt = $conn->prepare("
-    SELECT id, start_time, end_time
-    FROM {$table}
-    WHERE user_id = ? AND work_date = ?
-      AND end_time <= ?
-    ORDER BY end_time DESC
-    LIMIT 1
-");
-$gapPrevStmt->bind_param("iss", $user_id, $date, $start_time);
-$gapPrevStmt->execute();
-$prevTask = $gapPrevStmt->get_result()->fetch_assoc();
-$gapPrevStmt->close();
-
-// ===============================
-// ✅ TIME VALIDATION (only if end_time is not NULL)
-// ===============================
-if ($end_time !== null && strtotime($start_time) >= strtotime($end_time)) {
-    echo json_encode(['success' => false, 'message' => 'Start time must be earlier than end time.']);
-    exit;
-}
-
-// ===============================
-// 🟨 CASE C: Gap Between Two Tasks
-// start_time >= prev.end_time AND end_time <= next.start_time
-// ===============================
-if ($end_time !== null && $prevTask && $nextTask) {
-    if (
-        !empty($prevTask['end_time']) && !empty($nextTask['start_time']) &&
-        strtotime($start_time) >= strtotime($prevTask['end_time']) &&
-        strtotime($end_time)   <= strtotime($nextTask['start_time'])
-    ) {
-        $affected_log_id = (int)$prevTask['id']; // anchor to previous task
-    }
-}
-
-// ===============================
-// 🟩 CASE D: In-Between Task (INSIDE a container task)
-// ===============================
-if (empty($affected_log_id) && $end_time !== null) {
-
-    $containerQuery = "
-        SELECT id
-        FROM {$table}
-        WHERE user_id = ? AND work_date = ?
-          AND start_time <= ?
-          AND (end_time IS NULL OR end_time >= ?)
-        LIMIT 1
-    ";
-    $checkStmt = $conn->prepare($containerQuery);
-    $checkStmt->bind_param("isss", $user_id, $date, $start_time, $end_time);
-    $checkStmt->execute();
-    $checkResult = $checkStmt->get_result();
-
-    if ($checkResult->num_rows > 0) {
-        $affected_log_id = (int)$checkResult->fetch_assoc()['id'];
-    }
-    $checkStmt->close();
-}
-
-// If still no affected log id and it's not end shift, reject
-/*if (empty($affected_log_id) && strpos($task_text, 'end shift') === false) {
-    echo json_encode([
-        'success' => false,
-        'message' => 'Task does not fit inside an existing task or between two tasks.'
-    ]);
-    exit;
-}*/
-
-// Allow forgot-first-task inserts without affected_log_id
-// Reject only if NOT forgot-first-task
 if (
-    empty($affected_log_id) &&
-    !$isForgotFirstTask &&
-    strpos($task_text, 'end shift') === false
+    !$isEndShift &&
+    !$affected_log_id &&
+    !$nextTask &&
+    !$endShiftBoundary
 ) {
+
     echo json_encode([
         'success' => false,
-        'message' => 'Task does not fit inside an existing task or between two tasks.'
+        'message' =>
+        'The insertion does not fit within the current shift. No later task or End Shift boundary was found.'
     ]);
+
     exit;
 }
 
-// ===============================
-// 6️⃣ FALLBACK CONTEXT (Optional safety, but keep)
-// Only run if still empty AND not end shift AND not forgot-first.
-// ===============================
-if (empty($affected_log_id) && !$isForgotFirstTask && strpos($task_text, 'end shift') === false) {
-    $findLogStmt = $conn->prepare("
-        SELECT id 
-        FROM {$table}
-        WHERE user_id = ? AND work_date = ? 
-        ORDER BY ABS(TIMESTAMPDIFF(SECOND, start_time, ?)) ASC 
-        LIMIT 1
-    ");
-    $findLogStmt->bind_param("iss", $user_id, $date, $start_time);
-    $findLogStmt->execute();
-    $logRow = $findLogStmt->get_result()->fetch_assoc();
-    if ($logRow) {
-        $affected_log_id = (int)$logRow['id'];
-    }
-    $findLogStmt->close();
-}
+// Store TIME values in the request table.  The actual calendar relationship is
+// carried by end_date and reconstructed by approval using DateTime.
+$start_time_db = $reqStartDT->format('H:i:s');
+$end_time_db = $reqEndDT ? $reqEndDT->format('H:i:s') : null;
+$end_date_db = $reqEndDT ? $reqEndDT->format('Y-m-d') : null;
 
-// ===============================
-// 7️⃣ INSERT TASK REQUEST
-// ===============================
-/*
-$stmt = $conn->prepare("
-    INSERT INTO task_insertion_requests 
-    (request_uid, user_id, date, work_mode_id, task_description_id, start_time, end_time, reason, status, created_at, affected_log_id)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Pending', NOW(), ?)
-");
-*/
+$stmt = $conn->prepare('
+    INSERT INTO task_insertion_requests
+      (request_uid, user_id, date, work_mode_id, task_description_id,
+       start_time, end_time, end_date, reason, status, created_at, affected_log_id)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, \'Pending\', NOW(), ?)
+');
 
-$stmt = $conn->prepare("
-   INSERT INTO task_insertion_requests
-(request_uid, user_id, date, work_mode_id, task_description_id, start_time, end_time, end_date, reason, status, created_at, affected_log_id)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'Pending', NOW(), ?)
-");
-
-/*
 $stmt->bind_param(
-    "sisiisssi",
+    'sisiissssi',
     $request_uid,
     $user_id,
     $date,
     $work_mode_id,
     $task_description_id,
-    $start_time,
-    $end_time,      // can be NULL (End Shift)
+    $start_time_db,
+    $end_time_db,
+    $end_date_db,
     $reason,
     $affected_log_id
 );
-*/
-
-$stmt->bind_param(
-    "sisiissssi",
-    $request_uid,          // s
-    $user_id,              // i
-    $date,                 // s
-    $work_mode_id,         // i
-    $task_description_id,  // i
-    $start_time,           // s (TIME as string)
-    $end_time,             // s (TIME as string, can be NULL)
-    $end_date,             // s (DATE as string, can be NULL)
-    $reason,               // s
-    $affected_log_id        // i
-);
 
 if ($stmt->execute()) {
-    echo json_encode(['success' => true, 'message' => 'Task insertion request submitted successfully.']);
+    echo json_encode([
+        'success' => true,
+        'message' => 'Task insertion request submitted successfully.'
+    ]);
 } else {
     echo json_encode(['success' => false, 'message' => 'Failed to submit task insertion request.']);
 }

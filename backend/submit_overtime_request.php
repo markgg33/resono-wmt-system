@@ -261,28 +261,24 @@ $target_role =
     );
 
 
+
 // =====================================================
 // 1️⃣ VALIDATE REQUESTER → TARGET
 // =====================================================
 
 $targetAllowed = false;
 
-
 // ---------------------------------------------
 // SELF
 // ---------------------------------------------
 
-if (
-    $target_user_id ===
-    $requester_id
-) {
+if ($target_user_id === $requester_id) {
 
     $targetAllowed = true;
 }
 
-
 // ---------------------------------------------
-// HIGHER ROLE
+// HIGHER ROLES
 // ---------------------------------------------
 
 elseif (
@@ -294,37 +290,32 @@ elseif (
 ) {
 
     $targetAllowed =
-        strtolower(
-            $target['status']
-        ) === 'active';
+        strtolower(trim($target['status'])) === 'active';
 }
 
-
 // ---------------------------------------------
-// SUPERVISOR
+// SUPERVISOR / MANAGER-SUPERVISOR
 // ---------------------------------------------
 
 elseif (
-    $requester_role ===
-    'supervisor'
+    in_array(
+        $requester_role,
+        ['supervisor', 'manager-supervisor'],
+        true
+    )
 ) {
 
     if (
-        strtolower(
-            $target['status']
-        ) !== 'active'
+        strtolower(trim($target['status'])) === 'active'
     ) {
-
-        $targetAllowed = false;
-    } else {
 
         $deptStmt = $conn->prepare("
             SELECT 1
-            FROM user_departments supervisor_dept
+            FROM user_departments requester_dept
             INNER JOIN user_departments target_dept
                 ON target_dept.department_id =
-                   supervisor_dept.department_id
-            WHERE supervisor_dept.user_id = ?
+                   requester_dept.department_id
+            WHERE requester_dept.user_id = ?
               AND target_dept.user_id = ?
             LIMIT 1
         ");
@@ -336,26 +327,22 @@ elseif (
         );
 
         $deptStmt->execute();
-
         $deptStmt->store_result();
 
-        $targetAllowed =
-            $deptStmt->num_rows > 0;
+        $targetAllowed = ($deptStmt->num_rows > 0);
 
         $deptStmt->close();
     }
 }
 
-
 // ---------------------------------------------
-// REGULAR USER
+// OTHER ROLES
 // ---------------------------------------------
 
 else {
 
     $targetAllowed = false;
 }
-
 
 if (!$targetAllowed) {
 
@@ -367,7 +354,6 @@ if (!$targetAllowed) {
 
     exit;
 }
-
 
 // =====================================================
 // 2️⃣ VALIDATE RECIPIENT
@@ -406,7 +392,8 @@ if ($request_for === 'other') {
           AND role IN (
               'admin',
               'hr',
-              'executive'
+              'executive',
+              'manager-supervisor'
           )
           AND status = 'active'
         LIMIT 1
@@ -438,7 +425,7 @@ else {
     // TARGET = REGULAR USER
     //
     // Self OT by regular user:
-    // Supervisor + Admin + HR + Executive
+    // Supervisor + Admin + HR + Executive + Manager-Supervisor
     // ---------------------------------------------
 
     if (
@@ -453,7 +440,8 @@ else {
                   'supervisor',
                   'admin',
                   'hr',
-                  'executive'
+                  'executive',
+                  'manager-supervisor'
               )
               AND status = 'active'
             LIMIT 1
@@ -482,8 +470,10 @@ else {
     // Admin + HR + Executive
     // ---------------------------------------------
 
+
     elseif (
         $target_role === 'supervisor' ||
+        $target_role === 'manager-supervisor' ||
         in_array(
             $target_role,
             $higherRoles,
@@ -491,23 +481,55 @@ else {
         )
     ) {
 
-        $recipientStmt = $conn->prepare("
-            SELECT 1
-            FROM users
-            WHERE id = ?
-              AND role IN (
-                  'admin',
-                  'hr',
-                  'executive',
-                  'supervisor'
-              )
-              AND status = 'active'
-            LIMIT 1
-        ");
+        $allowedRecipientRoles = [
+            'admin',
+            'hr',
+            'executive'
+        ];
+
+        // A supervisor filing OT for themselves
+        // may also select a manager-supervisor.
+        if (
+            $target_role === 'supervisor' &&
+            $requester_role === 'supervisor' &&
+            $target_user_id === $requester_id
+        ) {
+            $allowedRecipientRoles[] = 'manager-supervisor';
+        }
+
+        $rolePlaceholders = implode(
+            ',',
+            array_fill(
+                0,
+                count($allowedRecipientRoles),
+                '?'
+            )
+        );
+
+        $recipientSql = "
+        SELECT 1
+        FROM users
+        WHERE id = ?
+          AND role IN ($rolePlaceholders)
+          AND status = 'active'
+        LIMIT 1
+    ";
+
+        $recipientStmt = $conn->prepare($recipientSql);
+
+        $params = array_merge(
+            [$recipient_id],
+            $allowedRecipientRoles
+        );
+
+        $types = 'i' . str_repeat(
+            's',
+            count($allowedRecipientRoles)
+        );
 
         $recipientStmt->bind_param(
-            "i",
-            $recipient_id
+            $types,
+            ...$params
         );
 
         $recipientStmt->execute();
@@ -521,7 +543,6 @@ else {
     }
 }
 
-
 if (!$recipientAllowed) {
 
     echo json_encode([
@@ -532,9 +553,11 @@ if (!$recipientAllowed) {
 
     exit;
 }
+
 // =====================================================
 // 3️⃣ CHECK IF TARGET USER HAS A SHIFT
 // =====================================================
+
 
 $shiftStmt = $conn->prepare("
     SELECT 1
@@ -569,6 +592,70 @@ if ($shiftStmt->num_rows === 0) {
 
 $shiftStmt->close();
 
+
+// =====================================================
+// 3️⃣ CHECK IF TARGET USER HAS A VALID SHIFT
+// =====================================================
+
+/*
+$shiftStmt = $conn->prepare("
+    SELECT 1
+    FROM scheduler_days
+    WHERE user_id = ?
+      AND work_date = ?
+      AND schedule_code IN (
+          'W',
+          'RH',
+          'SH',
+          'CBRH',
+          'CBSH'
+      )
+
+    UNION ALL
+
+    SELECT 1
+    FROM task_logs
+    WHERE user_id = ?
+      AND work_date = ?
+
+    UNION ALL
+
+    SELECT 1
+    FROM task_logs_archive
+    WHERE user_id = ?
+      AND work_date = ?
+
+    LIMIT 1
+");
+
+$shiftStmt->bind_param(
+    "isisis",
+    $target_user_id,
+    $tracker_date,
+    $target_user_id,
+    $tracker_date,
+    $target_user_id,
+    $tracker_date
+);
+
+$shiftStmt->execute();
+$shiftStmt->store_result();
+
+if ($shiftStmt->num_rows === 0) {
+    $shiftStmt->close();
+
+    echo json_encode([
+        "status" => "error",
+        "message" =>
+        "The selected employee cannot file overtime without a valid shift on the selected date."
+    ]);
+
+    exit;
+}
+
+$shiftStmt->close();
+
+*/
 
 // =====================================================
 // 4️⃣ BLOCK OT IF TARGET HAS PENDING DTR AMENDMENTS
@@ -629,33 +716,31 @@ $paidSeconds =
     );
 
 
+
 // =====================================================
 // 6️⃣ OT LIMIT RULES
 //
-// Expected payable base = 8:00
-// Minimum OT = 0:15
-// Maximum OT = theoretical paid excess
+// Rules:
+// 1. First OT submission must be at least 15 minutes.
+// 2. Subsequent submissions may be any duration.
+// 3. Total Pending + Approved OT cannot exceed
+//    the employee's daily OT capacity.
+// 4. Rejected OT requests do not consume capacity.
 // =====================================================
 
-$requiredPaidSeconds =
-    8 * 3600;
-
-$minOTSeconds =
-    15 * 60;
+$requiredPaidSeconds = 8 * 3600;
+$minOTSeconds = 15 * 60;
 
 
-// Convert requested OT
-$parts =
-    explode(':', $hours);
+// -----------------------------------------------------
+// CONVERT REQUESTED OT TO SECONDS
+// -----------------------------------------------------
 
-$reqH =
-    (int)($parts[0] ?? 0);
+$parts = explode(':', $hours);
 
-$reqM =
-    (int)($parts[1] ?? 0);
-
-$reqS =
-    (int)($parts[2] ?? 0);
+$reqH = (int)($parts[0] ?? 0);
+$reqM = (int)($parts[1] ?? 0);
+$reqS = (int)($parts[2] ?? 0);
 
 $requestedOTSeconds =
     ($reqH * 3600) +
@@ -663,33 +748,23 @@ $requestedOTSeconds =
     $reqS;
 
 
-// =====================================================
-// MINIMUM OT
-// =====================================================
-
-/*if (
-    $requestedOTSeconds <
-    $minOTSeconds
-) {
+// Reject zero or negative duration
+if ($requestedOTSeconds <= 0) {
 
     echo json_encode([
         "status" => "error",
-        "message" =>
-        "Minimum overtime duration is 15 minutes."
+        "message" => "Overtime duration must be greater than zero."
     ]);
 
     exit;
-}*/
+}
 
 
-// =====================================================
-// MUST HAVE 8 HOURS
-// =====================================================
+// -----------------------------------------------------
+// MUST HAVE AT LEAST 8 HOURS THEORETICAL PAID HOURS
+// -----------------------------------------------------
 
-if (
-    $paidSeconds <
-    $requiredPaidSeconds
-) {
+if ($paidSeconds < $requiredPaidSeconds) {
 
     echo json_encode([
         "status" => "error",
@@ -701,14 +776,20 @@ if (
 }
 
 
-// =====================================================
-// MAX OT
-// =====================================================
+// -----------------------------------------------------
+// COMPUTE DAILY OT CAPACITY
+// -----------------------------------------------------
 
 $maxOTSeconds =
-    $paidSeconds -
-    $requiredPaidSeconds;
+    $paidSeconds - $requiredPaidSeconds;
 
+
+// -----------------------------------------------------
+// GET ALREADY COMMITTED OT
+//
+// Pending + Approved consume capacity.
+// Rejected requests are excluded by the helper.
+// -----------------------------------------------------
 
 $alreadyCommittedSeconds =
     ot_sum_committed_ot_seconds(
@@ -719,47 +800,52 @@ $alreadyCommittedSeconds =
     );
 
 
-$remainingOTSeconds =
-    max(
-        0,
-        $maxOTSeconds -
-            $alreadyCommittedSeconds
-    );
+// -----------------------------------------------------
+// COMPUTE REMAINING OT CAPACITY
+// -----------------------------------------------------
 
-
-// =====================================================
-// OT REQUEST VALIDATION
-//
-// Normal rule:
-//     Minimum OT = 15 minutes
-//
-// Residual rule:
-//     If the remaining OT capacity is LESS than
-//     15 minutes, allow the employee to file the
-//     exact remaining amount.
-//
-// Examples:
-//
-//     Remaining = 02:00
-//     Request   = 00:15  -> ALLOW
-//
-//     Remaining = 00:10
-//     Request   = 00:10  -> ALLOW
-//
-//     Remaining = 00:05
-//     Request   = 00:05  -> ALLOW
-//
-//     Remaining = 00:05
-//     Request   = 00:10  -> DENY
-//
-//     Remaining = 00:05
-//     Request   = 00:15  -> DENY
-//
-// =====================================================
+$remainingOTSeconds = max(
+    0,
+    $maxOTSeconds - $alreadyCommittedSeconds
+);
 
 
 // -----------------------------------------------------
-// NO REMAINING OT
+// CHECK WHETHER THIS IS THE FIRST OT SUBMISSION
+//
+// Only Pending and Approved requests count.
+// Rejected requests do not count.
+// -----------------------------------------------------
+
+$existingOTStmt = $conn->prepare("
+    SELECT COUNT(*) AS total
+    FROM ot_requests
+    WHERE user_id = ?
+      AND tracker_date = ?
+      AND status IN ('pending', 'approved')
+");
+
+$existingOTStmt->bind_param(
+    "is",
+    $target_user_id,
+    $tracker_date
+);
+
+$existingOTStmt->execute();
+
+$existingOTCount = (int)(
+    $existingOTStmt
+        ->get_result()
+        ->fetch_assoc()['total'] ?? 0
+);
+
+$existingOTStmt->close();
+
+$isFirstSubmission = ($existingOTCount === 0);
+
+
+// -----------------------------------------------------
+// CHECK 1: NO REMAINING OT CAPACITY
 // -----------------------------------------------------
 
 if ($remainingOTSeconds <= 0) {
@@ -775,192 +861,57 @@ if ($remainingOTSeconds <= 0) {
 
 
 // -----------------------------------------------------
-// REQUEST EXCEEDS REMAINING OT
+// CHECK 2: FIRST SUBMISSION MINIMUM OF 15 MINUTES
+//
+// This minimum applies ONLY to the first submission.
+// Subsequent submissions may be shorter than 15 minutes.
 // -----------------------------------------------------
 
 if (
-    $requestedOTSeconds >
-    $remainingOTSeconds
+    $isFirstSubmission &&
+    $requestedOTSeconds < $minOTSeconds
 ) {
 
-    $remH =
-        floor(
-            $remainingOTSeconds / 3600
-        );
+    echo json_encode([
+        "status" => "error",
+        "message" =>
+        "Your first overtime request for this date must be at least 15 minutes."
+    ]);
 
-    $remM =
-        floor(
-            (
-                $remainingOTSeconds % 3600
-            ) / 60
-        );
+    exit;
+}
 
-    $capH =
-        floor(
-            $maxOTSeconds / 3600
-        );
 
-    $capM =
-        floor(
-            (
-                $maxOTSeconds % 3600
-            ) / 60
-        );
+// -----------------------------------------------------
+// CHECK 3: REQUEST MUST NOT EXCEED REMAINING CAPACITY
+//
+// Applies to both first and subsequent submissions.
+// -----------------------------------------------------
 
-    $usedH =
-        floor(
-            $alreadyCommittedSeconds / 3600
-        );
+if ($requestedOTSeconds > $remainingOTSeconds) {
 
-    $usedM =
-        floor(
-            (
-                $alreadyCommittedSeconds % 3600
-            ) / 60
-        );
+    $remH = floor($remainingOTSeconds / 3600);
+    $remM = floor(($remainingOTSeconds % 3600) / 60);
+
+    $capH = floor($maxOTSeconds / 3600);
+    $capM = floor(($maxOTSeconds % 3600) / 60);
+
+    $usedH = floor($alreadyCommittedSeconds / 3600);
+    $usedM = floor(($alreadyCommittedSeconds % 3600) / 60);
 
     echo json_encode([
         "status" => "error",
         "message" =>
         "You can only file up to " .
-            sprintf(
-                "%d:%02d",
-                $remH,
-                $remM
-            ) .
+            sprintf("%d:%02d", $remH, $remM) .
             " more overtime for this date (" .
-            sprintf(
-                "%d:%02d",
-                $usedH,
-                $usedM
-            ) .
+            sprintf("%d:%02d", $usedH, $usedM) .
             " already pending or approved; daily OT cap " .
-            sprintf(
-                "%d:%02d",
-                $capH,
-                $capM
-            ) .
+            sprintf("%d:%02d", $capH, $capM) .
             " above 8:00)."
     ]);
 
     exit;
-}
-
-
-// -----------------------------------------------------
-// MINIMUM OT RULE
-//
-// NORMAL RULE:
-//     Minimum OT = 15 minutes.
-//
-// RESIDUAL RULE:
-//     A sub-15-minute OT request is allowed ONLY when:
-//
-//     1. There is already a previously filed OT request
-//        for this employee/date.
-//
-//     2. That previous OT already consumes some of the
-//        employee's available OT capacity.
-//
-//     3. The remaining OT capacity is less than 15 minutes.
-//
-//     4. The new request uses the ENTIRE remaining
-//        residual amount.
-//
-// Examples:
-//
-//     Existing OT = 00:00
-//     Remaining    = 00:09
-//     Request      = 00:09
-//     → DENY
-//
-//     Existing OT = 01:00
-//     Remaining    = 00:09
-//     Request      = 00:09
-//     → ALLOW
-//
-//     Existing OT = 01:00
-//     Remaining    = 00:09
-//     Request      = 00:05
-//     → DENY
-//
-//     Existing OT = 01:00
-//     Remaining    = 00:09
-//     Request      = 00:15
-//     → DENY (exceeds remaining capacity)
-//
-//     Existing OT = 01:00
-//     Remaining    = 00:20
-//     Request      = 00:10
-//     → DENY (normal minimum still applies)
-//
-// -----------------------------------------------------
-
-$isResidualOT =
-    $alreadyCommittedSeconds > 0 &&
-    $remainingOTSeconds > 0 &&
-    $remainingOTSeconds < $minOTSeconds;
-
-
-// -----------------------------------------------------
-// SUB-15-MINUTE REQUEST
-// -----------------------------------------------------
-
-if (
-    $requestedOTSeconds < $minOTSeconds &&
-    !$isResidualOT
-) {
-
-    echo json_encode([
-        "status" => "error",
-        "message" =>
-        "Minimum overtime duration is 15 minutes."
-    ]);
-
-    exit;
-}
-
-
-// -----------------------------------------------------
-// RESIDUAL OT
-//
-// If this is a genuine residual case, the employee
-// must request the ENTIRE remaining amount.
-// -----------------------------------------------------
-
-if ($isResidualOT) {
-
-    if (
-        $requestedOTSeconds !==
-        $remainingOTSeconds
-    ) {
-
-        $remH =
-            floor(
-                $remainingOTSeconds / 3600
-            );
-
-        $remM =
-            floor(
-                (
-                    $remainingOTSeconds % 3600
-                ) / 60
-            );
-
-        echo json_encode([
-            "status" => "error",
-            "message" =>
-            "Only the remaining residual overtime of " .
-                sprintf(
-                    "%d:%02d",
-                    $remH,
-                    $remM
-                ) .
-                " may be requested."
-        ]);
-
-        exit;
-    }
 }
 
 

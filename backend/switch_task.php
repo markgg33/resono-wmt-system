@@ -1,3 +1,4 @@
+
 <?php
 
 session_start();
@@ -5,65 +6,91 @@ session_start();
 require 'connection_db.php';
 
 header('Content-Type: application/json');
-date_default_timezone_set("Asia/Manila");
+date_default_timezone_set('Asia/Manila');
 
-ini_set('display_errors', 0);
+ini_set('display_errors', '0');
 error_reporting(E_ALL);
 
 $user_id = $_SESSION['user_id'] ?? null;
 
 if (!$user_id) {
     echo json_encode([
-        "status" => "error",
-        "message" => "Session expired. Please login again."
+        'status' => 'error',
+        'message' => 'Session expired. Please login again.'
     ]);
     exit;
 }
 
-$data = json_decode(file_get_contents("php://input"), true);
+$data = json_decode(file_get_contents('php://input'), true);
+
+if (!is_array($data)) {
+    echo json_encode([
+        'status' => 'error',
+        'message' => 'Invalid request payload.'
+    ]);
+    exit;
+}
 
 /**
- * Force HH:MM:00
+ * Normalize times to HH:MM:00.
  */
-function floorToMinute(?string $t): ?string
+function floorToMinute(?string $time): ?string
 {
-    if (!$t) return null;
-
-    $t = trim($t);
-
-    if ($t === '' || $t === '--') {
+    if ($time === null) {
         return null;
     }
 
-    if (preg_match('/^\d{2}:\d{2}$/', $t)) {
-        return $t . ':00';
+    $time = trim($time);
+
+    if ($time === '' || $time === '--') {
+        return null;
     }
 
-    if (preg_match('/^\d{2}:\d{2}:\d{2}$/', $t)) {
-        return substr($t, 0, 5) . ':00';
+    if (preg_match('/^\d{2}:\d{2}$/', $time)) {
+        $time .= ':00';
+    } elseif (preg_match('/^\d{2}:\d{2}:\d{2}$/', $time)) {
+        $time = substr($time, 0, 5) . ':00';
+    } else {
+        return null;
     }
 
-    return null;
+    $dt = DateTime::createFromFormat('!H:i:s', $time);
+
+    return ($dt && $dt->format('H:i:s') === $time)
+        ? $time
+        : null;
 }
 
-$previous_task_id   = $data['previous_task_id'] ?? null;
+$previous_task_id = $data['previous_task_id'] ?? null;
 
-$work_mode_id       = $data['work_mode_id'] ?? null;
+$work_mode_id = $data['work_mode_id'] ?? null;
 $task_description_id = $data['task_description_id'] ?? null;
 
-$date               = $data['date'] ?? date('Y-m-d');
-$work_date          = $data['work_date'] ?? $date;
+// Always use Philippine server date for the actual tagging date.
+$server_date = date('Y-m-d');
 
-$start_time         = floorToMinute($data['start_time'] ?? null);
-$call_time          = floorToMinute($data['call_time'] ?? null);
+$date = $server_date;
 
-$remarks            = $data['remarks'] ?? '';
+// A new shift defaults to today's work date.
+// Existing shifts will inherit their work_date below.
+$work_date = $server_date;
 
-$insert_end_time    = !empty($data['end_time'])
+$start_time = floorToMinute($data['start_time'] ?? null);
+$call_time = floorToMinute($data['call_time'] ?? null);
+
+$remarks = $data['remarks'] ?? '';
+
+$insert_end_time = !empty($data['end_time'])
     ? floorToMinute($data['end_time'])
     : null;
 
-$insert_end_date    = $data['end_date'] ?? null;
+$insert_end_date = $data['end_date'] ?? null;
+
+/**
+ * Existing system convention:
+ * task_description_id = 11 means End Shift.
+ */
+$isEndShift = ((int)$task_description_id === 11);
 
 if (
     !$work_mode_id ||
@@ -71,102 +98,194 @@ if (
     !$start_time
 ) {
     echo json_encode([
-        "status" => "error",
-        "message" => "Missing required fields"
+        'status' => 'error',
+        'message' => 'Missing required fields or invalid time.'
     ]);
     exit;
 }
+
+/**
+ * Validate dates.
+ */
+foreach (
+    [
+        'date' => $date,
+        'work_date' => $work_date
+    ] as $field => $value
+) {
+    $dt = DateTime::createFromFormat('!Y-m-d', $value);
+
+    if (!$dt || $dt->format('Y-m-d') !== $value) {
+        echo json_encode([
+            'status' => 'error',
+            'message' => "Invalid {$field}."
+        ]);
+        exit;
+    }
+}
+
+if ($isEndShift) {
+    // The End Shift tag belongs to the current calendar date.
+    $insert_end_time = $insert_end_time ?? $start_time;
+    $insert_end_date = $insert_end_date ?? $date;
+}
+
+$closedTask = null;
+$insertedId = null;
 
 $conn->begin_transaction();
 
 try {
 
-    /**
-     * ======================================================
-     * CLOSE PREVIOUS TASK
-     * ======================================================
-     */
-    if (!empty($previous_task_id)) {
+    /*
+ * ======================================================
+ * 1. FIND AND LOCK THE PREVIOUS OPEN TASK
+ * ======================================================
+ */
+
+    if (!$isEndShift && !empty($previous_task_id)) {
 
         $stmt = $conn->prepare("
-            SELECT
-                id,
-                date,
-                work_date,
-                start_time,
-                task_description_id
-            FROM task_logs
-            WHERE id = ?
-              AND user_id = ?
-        ");
+        SELECT
+            id,
+            date,
+            work_date,
+            start_time,
+            end_time,
+            task_description_id
+        FROM task_logs
+        WHERE id = ?
+          AND user_id = ?
+          AND end_time IS NULL
+        FOR UPDATE
+    ");
+
+        $previous_task_id = (int)$previous_task_id;
 
         $stmt->bind_param(
-            "ii",
+            'ii',
             $previous_task_id,
             $user_id
         );
 
         $stmt->execute();
 
-        $prev = $stmt->get_result()->fetch_assoc();
+        $closedTask = $stmt->get_result()->fetch_assoc();
 
         $stmt->close();
 
-        if (!$prev) {
+        if (!$closedTask) {
             throw new Exception(
-                "Previous task not found."
+                'Previous task not found or is already closed.'
             );
         }
 
-        $segment_start_date = $prev['date'];
+        // Continue using the previous task's work date.
+        // This preserves the original date for overnight shifts.
+        $work_date = $closedTask['work_date']
+            ?: $closedTask['date'];
+    }
 
-        $prev_start_time = floorToMinute(
-            $prev['start_time']
+    /*
+ * End Shift:
+ * Only close an open task belonging to the current work session.
+ */
+
+    if ($isEndShift) {
+
+        $stmt = $conn->prepare("
+        SELECT
+            id,
+            date,
+            work_date,
+            start_time,
+            end_time,
+            task_description_id
+        FROM task_logs
+        WHERE user_id = ?
+          AND end_time IS NULL
+          AND task_description_id <> 11
+        ORDER BY
+            date DESC,
+            start_time DESC,
+            id DESC
+        LIMIT 1
+        FOR UPDATE
+    ");
+
+        $stmt->bind_param('i', $user_id);
+
+        $stmt->execute();
+
+        $closedTask = $stmt->get_result()->fetch_assoc();
+
+        $stmt->close();
+    }
+
+    /*
+     * ======================================================
+     * 2. CLOSE THE PREVIOUS TASK
+     * ======================================================
+     */
+
+    $closedTaskId = null;
+    $closedTaskDate = null;
+    $closedTaskWorkDate = null;
+
+    if ($closedTask) {
+
+        $closedTaskId = (int)$closedTask['id'];
+        $closedTaskDate = $closedTask['date'];
+        $closedTaskWorkDate =
+            $closedTask['work_date'] ?: $closedTask['date'];
+
+        $previousStartTime = floorToMinute(
+            $closedTask['start_time']
         );
 
-        $prev_end_time = $start_time;
-
-        $isEndShiftPrev =
-            ((int)$prev['task_description_id'] === 11);
-
-        $end_date = $segment_start_date;
-
-        if (
-            !$isEndShiftPrev &&
-            $prev_end_time < $prev_start_time
-        ) {
-            $dt = new DateTime(
-                $segment_start_date
+        if (!$previousStartTime) {
+            throw new Exception(
+                'The previous task has an invalid start time.'
             );
+        }
 
-            $dt->modify('+1 day');
+        $previousStartDate = $closedTask['date'];
 
-            $end_date = $dt->format('Y-m-d');
+        /*
+         * The current tag's date is the real end date.
+         * Do not assume that every task ends the same day
+         * or the next day.
+         */
+        $previousEndDate = $date;
+        $previousEndTime = $start_time;
+
+        if ($previousEndDate < $previousStartDate) {
+            throw new Exception(
+                'The end date cannot be earlier than the task start date.'
+            );
         }
 
         $startDT = new DateTime(
-            $segment_start_date . ' ' . $prev_start_time
+            $previousStartDate . ' ' . $previousStartTime
         );
 
         $endDT = new DateTime(
-            $end_date . ' ' . $prev_end_time
+            $previousEndDate . ' ' . $previousEndTime
         );
 
         $diffSeconds =
-            $endDT->getTimestamp()
-            - $startDT->getTimestamp();
+            $endDT->getTimestamp() - $startDT->getTimestamp();
 
         if ($diffSeconds < 0) {
-            $diffSeconds += 86400;
+            throw new Exception(
+                'The end time is earlier than the task start time.'
+            );
         }
 
-        $diffMinutes = intdiv(
-            $diffSeconds,
-            60
-        );
+        $diffMinutes = intdiv($diffSeconds, 60);
 
-        $total_duration = sprintf(
-            "%02d:%02d:00",
+        $totalDuration = sprintf(
+            '%02d:%02d:00',
             intdiv($diffMinutes, 60),
             $diffMinutes % 60
         );
@@ -179,36 +298,61 @@ try {
                 total_duration = ?
             WHERE id = ?
               AND user_id = ?
+              AND work_date = ?
+              AND end_time IS NULL
         ");
 
         $upd->bind_param(
-            "sssii",
-            $prev_end_time,
-            $end_date,
-            $total_duration,
-            $previous_task_id,
-            $user_id
+            'sssiis',
+            $previousEndTime,
+            $previousEndDate,
+            $totalDuration,
+            $closedTaskId,
+            $user_id,
+            $closedTaskWorkDate
         );
 
         if (!$upd->execute()) {
+            throw new Exception($upd->error);
+        }
+
+        if ($upd->affected_rows !== 1) {
+            $upd->close();
+
             throw new Exception(
-                $upd->error
+                'The previous task could not be closed. Please reload and try again.'
             );
         }
 
         $upd->close();
+
+        /*
+         * An End Shift record should carry the same work_date
+         * as the open task it closes.
+         */
+        if ($isEndShift) {
+            $work_date = $closedTaskWorkDate;
+        }
+    } elseif ($isEndShift) {
+
+        /*
+         * Do not silently insert End Shift if there is no
+         * eligible open task to close.
+         */
+        throw new Exception(
+            'No open task was found to close. Please reload the tracker and try again.'
+        );
     }
 
-    /**
+    /*
      * ======================================================
-     * INSERT NEW TASK
+     * 3. INSERT THE NEW TASK / END SHIFT RECORD
      * ======================================================
      */
-    $total_duration_insert = null;
 
-    if ($insert_end_time) {
-        $total_duration_insert = "00:00:00";
-    }
+    $totalDurationInsert = $insert_end_time !== null
+        ? '00:00:00'
+        : null;
 
     $ins = $conn->prepare("
         INSERT INTO task_logs
@@ -225,14 +369,11 @@ try {
             end_date,
             total_duration
         )
-        VALUES
-        (
-            ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
-        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ");
 
     $ins->bind_param(
-        "iiissssssss",
+        'iiissssssss',
         $user_id,
         $work_mode_id,
         $task_description_id,
@@ -243,32 +384,44 @@ try {
         $remarks,
         $insert_end_time,
         $insert_end_date,
-        $total_duration_insert
+        $totalDurationInsert
     );
 
     if (!$ins->execute()) {
-        throw new Exception(
-            $ins->error
-        );
+        throw new Exception($ins->error);
     }
 
     $insertedId = $ins->insert_id;
 
     $ins->close();
 
+    /*
+     * ======================================================
+     * 4. COMMIT
+     * ======================================================
+     */
+
     $conn->commit();
 
     echo json_encode([
-        "status" => "success",
-        "inserted_id" => $insertedId
+        'status' => 'success',
+        'inserted_id' => $insertedId,
+        'closed_task_id' => $closedTaskId,
+        'closed_task_date' => $closedTaskDate,
+        'closed_task_work_date' => $closedTaskWorkDate,
+        'closed_task_end_date' => $closedTask
+            ? $date
+            : null
     ]);
-} catch (Exception $e) {
+} catch (Throwable $e) {
 
     $conn->rollback();
 
+    error_log('switch_task.php error: ' . $e->getMessage());
+
     echo json_encode([
-        "status" => "error",
-        "message" => $e->getMessage()
+        'status' => 'error',
+        'message' => $e->getMessage()
     ]);
 }
 

@@ -22,7 +22,7 @@ if (in_array($role, ['admin', 'executive', 'hr'])) {
     while ($row = $result->fetch_assoc()) {
         $departments[] = $row;
     }
-} elseif (in_array($role, ['client', 'supervisor'])) {
+} elseif (in_array($role, ['client', 'supervisor', 'manager-supervisor'])) {
     // Clients & Supervisors → only assigned departments
     $sql = "
         SELECT d.id, d.name

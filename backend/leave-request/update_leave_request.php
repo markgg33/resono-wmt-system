@@ -67,7 +67,7 @@ if (in_array($userRole, ['admin', 'hr', 'executive'])) {
     $allowed = true;
 }
 
-if ($userRole === 'supervisor') {
+if (in_array($userRole, ['supervisor', 'manager-supervisor'], true)) {
     // supervisors should NOT edit others' requests
     $allowed = ($request['user_id'] == $userId);
 }

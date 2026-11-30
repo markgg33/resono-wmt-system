@@ -1204,7 +1204,7 @@ function toggleOTModalButtonsBasedOnRole(
       canApprove = true;
     }
   }*/
-  else if (normalizedRole === "supervisor") {
+  else if (normalizedRole === "supervisor" || normalizedRole === "manager-supervisor") {
     const isOwnOT = currentUserId !== null && ownerId === currentUserId;
 
     // Trust the backend authorization result.

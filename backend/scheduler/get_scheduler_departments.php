@@ -13,7 +13,7 @@ $userId = $_SESSION['user_id'];
 
 $departments = [];
 
-if (in_array($role, ['admin', 'executive', 'hr'])) {
+if (in_array($role, ['admin', 'executive', 'hr', 'supervisor', 'manager-supervisor'], true)) {
 
     // Full access
     $result = $conn->query("SELECT id, name FROM departments ORDER BY name ASC");
@@ -21,7 +21,7 @@ if (in_array($role, ['admin', 'executive', 'hr'])) {
     while ($row = $result->fetch_assoc()) {
         $departments[] = $row;
     }
-} else if ($role === 'supervisor') {
+} else if ($role === 'supervisor' || $role === 'manager-supervisor') {
 
     // Only departments assigned to supervisor
     $stmt = $conn->prepare("

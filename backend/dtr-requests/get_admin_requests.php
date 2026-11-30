@@ -85,7 +85,7 @@ header('Content-Type: application/json');
 $userId   = $_SESSION['user_id'] ?? null;
 $userRole = $_SESSION['role'] ?? null;
 
-if (!$userId || !$userRole || !in_array($userRole, ['admin', 'executive', 'hr', 'supervisor', 'employee'])) {
+if (!$userId || !$userRole || !in_array($userRole, ['admin', 'executive', 'hr', 'supervisor', 'manager-supervisor', 'employee'])) {
     echo json_encode(["status" => "error", "message" => "Unauthorized"]);
     exit;
 }

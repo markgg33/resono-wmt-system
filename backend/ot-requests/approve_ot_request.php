@@ -169,150 +169,83 @@ $employeeRole =
 $higherRoles = [
     'admin',
     'hr',
-    'executive'
+    'executive',
+    'manager-supervisor'
 ];
 
 
-// =====================================================
-// APPROVAL AUTHORIZATION
-// =====================================================
+
+
+/* =====================================================
+   APPROVAL AUTHORIZATION
+===================================================== */
 
 $canApprove = false;
 
+/* =====================================================
+   ADMIN / HR / EXECUTIVE
 
-// =====================================================
-// HIGHER ROLE
-//
-// Admin / HR / Executive can approve ANY pending
-// overtime request.
-//
-// Recipient assignment does NOT restrict higher roles.
-//
-// This means:
-//     Admin     → can approve any pending OT
-//     HR        → can approve any pending OT
-//     Executive → can approve any pending OT
-//
-// This also includes their own OT request.
-// =====================================================
+   These roles retain permission to approve any
+   pending OT request.
+===================================================== */
 
-if (
-    in_array(
-        $currentUserRole,
-        $higherRoles,
-        true
-    )
-) {
+if (in_array($currentUserRole, $higherRoles, true)) {
 
     $canApprove = true;
 }
 
-// =====================================================
-// SUPERVISOR
-//
-// Supervisor rules:
-//
-// 1. Cannot approve their own OT request.
-//
-// 2. If the request is assigned to Admin / HR /
-//    Executive, the supervisor cannot approve it.
-//
-// 3. Supervisor can only approve requests where
-//    the designated recipient is the supervisor.
-//
-// 4. Department fallback is retained only for
-//    legacy requests whose recipient is a supervisor.
-//
-// =====================================================
+/* =====================================================
+   MANAGER-SUPERVISOR
 
-elseif (
-    $currentUserRole ===
-    'supervisor'
-) {
+   1. Cannot approve their own OT.
+   2. Cannot approve an OT request they personally filed.
+   3. Must be the designated recipient.
+   4. May approve a supervisor's OT request when
+      assigned as the recipient.
+===================================================== */ elseif ($currentUserRole === 'manager-supervisor') {
 
-    // ---------------------------------------------
-    // NEVER approve own request
-    // ---------------------------------------------
+    $canApprove = (
+        $employeeId !== $currentUserId &&
+        $requesterId !== $currentUserId &&
+        $recipientId === $currentUserId
+    );
+}
 
+/* =====================================================
+   SUPERVISOR
+
+   Supervisors may approve regular users' OT requests
+   when they share a department.
+
+   They CANNOT approve requests owned by:
+   - Admin
+   - HR
+   - Executive
+   - Another supervisor
+
+   They also cannot approve their own OT or a request
+   they personally filed for another employee.
+===================================================== */ elseif ($currentUserRole === 'supervisor') {
+
+    // Only allow supervisors to approve regular users' OT.
     if (
-        $employeeId ===
-        $currentUserId
+        $employeeRole === 'user' &&
+        $employeeId !== $currentUserId &&
+        $requesterId !== $currentUserId
     ) {
 
-        $canApprove = false;
-    }
-
-    // ---------------------------------------------
-    // Explicitly assigned to this supervisor
-    // ---------------------------------------------
-
-    // =====================================================
-    // SUPERVISOR
-    // =====================================================
-    //
-    // Supervisor rules:
-    //
-    // 1. Cannot approve their own OT.
-    //
-    // 2. Cannot approve an OT request that they
-    //    personally created for another employee.
-    //
-    // 3. Another supervisor MAY approve/reject the
-    //    request if that supervisor is otherwise
-    //    authorized.
-    //
-    // 4. Authorization is based on shared department.
-    //
-    // =====================================================
-
-    elseif (
-        $currentUserRole === 'supervisor'
-    ) {
-
-        // ---------------------------------------------
-        // 1. NEVER approve own OT
-        // ---------------------------------------------
-
-        if (
-            $employeeId === $currentUserId
-        ) {
-
-            $canApprove = false;
-        }
-
-        // ---------------------------------------------
-        // 2. NEVER approve an OT YOU personally filed
-        //    for another employee
-        // ---------------------------------------------
-
-        elseif (
-            $requesterId === $currentUserId
-        ) {
-
-            $canApprove = false;
-        }
-
-        // ---------------------------------------------
-        // 3. Another supervisor may approve
-        //    if they share a department with
-        //    the employee.
-        // ---------------------------------------------
-
-        else {
-
-            $deptStmt = $conn->prepare("
+        $deptStmt = $conn->prepare("
             SELECT 1
             FROM user_departments supervisor_dept
-
             INNER JOIN user_departments employee_dept
                 ON employee_dept.department_id =
                    supervisor_dept.department_id
-
             WHERE supervisor_dept.user_id = ?
               AND employee_dept.user_id = ?
-
             LIMIT 1
         ");
+
+        if ($deptStmt) {
 
             $deptStmt->bind_param(
                 "ii",
@@ -321,28 +254,22 @@ elseif (
             );
 
             $deptStmt->execute();
-
             $deptStmt->store_result();
 
-            $canApprove =
-                $deptStmt->num_rows > 0;
+            $canApprove = ($deptStmt->num_rows > 0);
 
             $deptStmt->close();
         }
-    } else {
-
-        $canApprove = false;
     }
 }
 
-// =====================================================
-// NORMAL USER
-// =====================================================
-
-else {
+/* =====================================================
+   OTHER ROLES
+===================================================== */ else {
 
     $canApprove = false;
 }
+
 
 
 // =====================================================

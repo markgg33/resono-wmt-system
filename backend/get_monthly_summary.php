@@ -7,7 +7,7 @@ header('Content-Type: application/json');
 
 $userId = $_SESSION['user_id'] ?? null;
 $role = $_SESSION['role'] ?? '';
-$canSearchOthers = in_array($role, ['admin', 'hr', 'executive', 'supervisor']); // ADD SUPERVISOR FOR NOW
+$canSearchOthers = in_array($role, ['admin', 'hr', 'executive', 'supervisor', 'manager-supervisor']); // ADD SUPERVISOR FOR NOW
 
 // NEW: read user_id directly from dropdown
 $targetUserId = $_GET['user_id'] ?? null;
@@ -144,29 +144,22 @@ function allocateAwayBreakDuration($duration, &$durations, &$usedPaidBreak, &$us
 // ===============================
 // FETCH APPROVED LEAVES IN RANGE
 // ===============================
-$leaveQuery = /*"
-    SELECT 
-        lr.leave_type,
-        lr.leave_payment_status,
-        d.leave_date
+$leaveQuery = "
+    SELECT
+        d.id,
+        d.leave_date,
+        d.leave_type,
+        d.availment,
+        d.leave_payment_status,
+        d.credit_deducted_amount
     FROM leave_requests lr
     JOIN leave_request_dates d ON d.leave_request_id = lr.id
     WHERE lr.user_id = ?
       AND lr.status = 'Approved'
+      AND d.status = 'Approved'
       AND d.leave_date BETWEEN ? AND ?
-"*/
-    "SELECT 
-    d.leave_date,
-    d.leave_type,
-    SUM(d.availment) AS total_availment,
-    lr.leave_payment_status
-FROM leave_requests lr
-JOIN leave_request_dates d ON d.leave_request_id = lr.id
-WHERE lr.user_id = ?
-  AND lr.status = 'Approved'
-  AND d.leave_date BETWEEN ? AND ?
-GROUP BY d.leave_date, d.leave_type, lr.leave_payment_status
-ORDER BY d.leave_date";
+    ORDER BY d.leave_date, d.id
+";
 
 $stmtLeave = $conn->prepare($leaveQuery);
 $stmtLeave->bind_param("iss", $userId, $monthStart, $monthEnd);
@@ -176,52 +169,61 @@ $resLeave = $stmtLeave->get_result();
 $approvedLeavesByDate = [];
 
 while ($row = $resLeave->fetch_assoc()) {
-    $rawPayment = trim(strtolower($row['leave_payment_status'] ?? ''));
 
+    $rawPayment = trim($row['leave_payment_status'] ?? '');
+
+    // Preserve the individual leave-date payment status
     switch ($rawPayment) {
-        case 'paid':
+        case 'Paid':
             $paymentLabel = 'Paid';
             break;
-        case 'unpaid':
+
+        case 'Unpaid':
             $paymentLabel = 'Unpaid';
             break;
-        case 'not required':
+
+        case 'Half-day Paid | Half-day Unpaid':
+            $paymentLabel = 'Half-day Paid | Half-day Unpaid';
+            break;
+
+        case 'Not Required':
             $paymentLabel = 'Not Required';
             break;
+
         default:
             $paymentLabel = '--';
+            break;
     }
 
-    //working (delete comment if update is not working)
-    /*$approvedLeavesByDate[$row['leave_date']] = [
-        'type' => ucfirst($row['leave_type']),
-        'payment' => $paymentLabel
-    ];*/
+    $availment = (float)$row['availment'];
 
-    $date = $row['leave_date'];
-    $availment = floatval($row['total_availment']);
-
-    if ($availment >= 1) {
+    if (abs($availment - 1.0) < 0.001) {
         $availmentLabel = 'Whole Day';
-    } elseif ($availment == 0.5) {
+    } elseif (abs($availment - 0.5) < 0.001) {
         $availmentLabel = 'Half Day';
     } else {
         $availmentLabel = $availment . ' Day';
     }
 
-    $approvedLeavesByDate[$date][] = [
+    $approvedLeavesByDate[$row['leave_date']][] = [
+        'id' => $row['id'],
         'type' => $row['leave_type'],
         'availment' => $availmentLabel,
-        'payment' => $paymentLabel
+        'availment_value' => $availment,
+        'payment' => $paymentLabel,
+        'credit_deducted_amount' =>
+        (float)($row['credit_deducted_amount'] ?? 0)
     ];
 }
+
 $stmtLeave->close();
+
 
 // ===============================
 // FETCH SCHEDULER CODES IN RANGE (NEW CODE)
 // ===============================
 $schedStmt = $conn->prepare("
-    SELECT work_date, schedule_code
+    SELECT work_date, schedule_code, call_time
     FROM scheduler_days
     WHERE user_id = ?
       AND work_date BETWEEN ? AND ?
@@ -231,9 +233,11 @@ $schedStmt->execute();
 $schedRes = $schedStmt->get_result();
 
 $scheduleByDate = []; // work_date => normalized code string
+$scheduleCallTimeByDate = [];
 
 while ($r = $schedRes->fetch_assoc()) {
     $d = $r['work_date'];
+    $scheduleCallTimeByDate[$d] = $r['call_time'] ?? null;
     $codeRaw = trim((string)($r['schedule_code'] ?? ''));
 
     // normalize for display
@@ -270,11 +274,6 @@ $schedStmt->close();
 // BUILD MASTER DATE LIST
 // ==========================
 
-/*$allDates = array_unique(array_merge(
-    array_keys($dailyLogs),
-    array_keys($approvedLeavesByDate)
-));*/
-
 //NEW ALL DATES
 $allDates = array_unique(array_merge(
     array_keys($dailyLogs),
@@ -285,30 +284,69 @@ sort($allDates);
 
 foreach ($allDates as $date) {
 
-    // -----------------------------
-    // ABSENT logic: if scheduled work day has no logs and no approved leave
-    // -----------------------------
+    // ------------------------------------------
+    // SCHEDULE AND ATTENDANCE INFORMATION
+    // ------------------------------------------
 
-    // Determine if this date is a scheduled work day
     $schedCode = $scheduleByDate[$date] ?? null;
-    $isScheduledWork = ($schedCode && strtoupper($schedCode) === 'W');
 
-    // Check if there are logs for this day
+    $schedCallTime = $scheduleCallTimeByDate[$date] ?? null;
+    $schedCallTime = ensureHHMMSS_php($schedCallTime);
+
     $hasLogs = isset($dailyLogs[$date]);
-
-    // Check if there are approved leaves for this day
     $hasLeave = isset($approvedLeavesByDate[$date]);
 
-    $now = new DateTime(); // current server datetime
-    $endOfDay = new DateTime("$date 23:59:59"); // target day's end
+    $isRH = ($schedCode === 'Regular Holiday');
+    $isSH = ($schedCode === 'Special Holiday');
+    $isW = ($schedCode === 'W');
 
-    if ($isScheduledWork && !$hasLogs && !$hasLeave && $now >= $endOfDay) {
+    $now = new DateTime();
+    $endOfDay = new DateTime("$date 23:59:59");
+
+    $isDayFinished = ($now >= $endOfDay);
+
+    // ------------------------------------------
+    // DETERMINE WHETHER ATTENDANCE IS REQUIRED
+    // ------------------------------------------
+
+    // W and SH always require attendance.
+    // RH only requires attendance when call_time is assigned.
+
+    $requiresAttendance =
+        $isW ||
+        $isSH ||
+        ($isRH && !empty($schedCallTime));
+
+    // ------------------------------------------
+    // ABSENT DETECTION
+    // ------------------------------------------
+
+    if (
+        $requiresAttendance &&
+        !$hasLogs &&
+        !$hasLeave &&
+        $isDayFinished
+    ) {
+
+        if ($isRH) {
+            $absentLabel = 'Regular Holiday - Absent';
+        } elseif ($isSH) {
+            $absentLabel = 'Special Holiday - Absent';
+        } else {
+            $absentLabel = 'ABSENT';
+        }
+
         $summary[] = [
             'date' => $date,
-            'login_date'  => '--',
+            'login_date' => '--',
             'logout_date' => '--',
             'login' => '--',
-            'call_time' => '--',
+
+            // Display assigned scheduler call time.
+            'call_time' => !empty($schedCallTime)
+                ? substr($schedCallTime, 0, 5)
+                : '--',
+
             'logout' => '--',
             'total' => '--',
             'production' => '--',
@@ -323,137 +361,69 @@ foreach ($allDates as $date) {
             'approved_ot' => '--',
             'theoretical_paid_hours' => '--',
             'actual_paid_hours' => '--',
-            'remarks' => 'ABSENT'
+            'remarks' => $absentLabel
         ];
+
         continue;
     }
 
-    //NEW LINE FOR NEW INLINE LEAVES
-    /*$remarks = "--";
-
-    if (isset($approvedLeavesByDate[$date])) {
-        $leave = $approvedLeavesByDate[$date];
-        //working version (delete comment if not working)
-        //$remarks = "{$leave['type']} - {$leave['payment']}";
-        $remarks = "--";
-
-        if (isset($approvedLeavesByDate[$date])) {
-            $parts = [];
-
-            foreach ($approvedLeavesByDate[$date] as $leave) {
-                $parts[] = "{$leave['type']} ({$leave['availment']}) - {$leave['payment']}";
-            }
-
-            $remarks = implode(", ", $parts);
-        }
-
-        // ✅ If no approved leave text for this date, show scheduler code (OFF/ABSENT/CB/PH)
-        // Leave text always wins.
-        if ($remarks === "--" && isset($scheduleByDate[$date])) {
-            $schedCode = $scheduleByDate[$date];
-
-            // Only show non-W codes in remarks
-            if ($schedCode !== 'W' && $schedCode !== '') {
-                $remarks = $schedCode; // or map to friendly labels if you want
-            }
-        }
-    }*/
-
-    //CORRECTED VERSION FOR APPROVEDLEAVESBYDATE (WORKING VERSION, DELETE COMMENT IF NOT WORKING)
-    /*$remarks = "--";
-
-    // 1) Leave remarks (highest priority)
-    if (isset($approvedLeavesByDate[$date])) {
-        $parts = [];
-        foreach ($approvedLeavesByDate[$date] as $leave) {
-            $parts[] = "{$leave['type']} ({$leave['availment']}) - {$leave['payment']}";
-        }
-        $remarks = !empty($parts) ? implode(", ", $parts) : "--";
-    }
-
-    // 2) Scheduler fallback (only if no leave remark)
-    if ($remarks === "--" && isset($scheduleByDate[$date])) {
-        $schedCode = $scheduleByDate[$date];
-
-        // Only show non-W codes in remarks
-        if ($schedCode !== 'W' && $schedCode !== '') {
-            $remarks = $schedCode; // OFF / ABSENT / CB / PH
-        }
-    }*/
-
-    // TESTING NEW LOGIC TO FLAG RH DAYS IN REMARKS
-    /*$remarks = "--";
-
-    $hasLeave = isset($approvedLeavesByDate[$date]);
-    $schedCode = $scheduleByDate[$date] ?? null;
-
-    // Detect RH (important)
-    $isRH = ($schedCode === 'Regular Holiday');
-
-    if ($hasLeave) {
-        $parts = [];
-
-        foreach ($approvedLeavesByDate[$date] as $leave) {
-
-            $leaveText = "{$leave['type']} ({$leave['availment']}) - {$leave['payment']}";
-
-            // 🔥 KEY LOGIC: append (RH) if applicable
-            if ($isRH) {
-                $leaveText .= " (RH)";
-            }
-
-            $parts[] = $leaveText;
-        }
-
-        $remarks = !empty($parts) ? implode(", ", $parts) : "--";
-    }
-    // fallback to scheduler ONLY if no leave
-    elseif ($schedCode && $schedCode !== 'W') {
-        $remarks = $schedCode;
-    }*/
+    // Continue with your existing remarks and summary logic below.
 
     // Regular Holiday display instead of overriding by leave remark (delete comment if not working)
     $remarks = "--";
     $leaveHoursSeconds = 0;
 
-    $schedCode = $scheduleByDate[$date] ?? null;
-    $isRH = ($schedCode === 'Regular Holiday');
+    // ------------------------------------------
+    // HOLIDAY REMARKS
+    // ------------------------------------------
 
-    // 🔥 PRIORITY: RH overrides EVERYTHING
     if ($isRH) {
+
         $remarks = 'Regular Holiday';
+    } elseif ($isSH) {
+
+        $remarks = 'Special Holiday';
     }
 
-    // 2) Leave (only if NOT RH)
+    // ------------------------------------------
+    // APPROVED LEAVE REMARKS
+    // ------------------------------------------
+
     elseif (isset($approvedLeavesByDate[$date])) {
         $parts = [];
 
-        /*foreach ($approvedLeavesByDate[$date] as $leave) {
-            $parts[] = "{$leave['type']} ({$leave['availment']}) - {$leave['payment']}";
-
-            // ✅ LEAVE HOURS LOGIC
-            if (stripos($leave['availment'], 'Whole Day') !== false) {
-                $leaveHoursSeconds += 8 * 3600;
-            } elseif (stripos($leave['availment'], 'Half Day') !== false) {
-                $leaveHoursSeconds += 4 * 3600;
-            }
-        }*/
-
         // TO EXCLUDE UNPAID IN LEAVE HOURS LOGIC
+
         foreach ($approvedLeavesByDate[$date] as $leave) {
 
             $parts[] = "{$leave['type']} ({$leave['availment']}) - {$leave['payment']}";
 
-            // ✅ ONLY PAID LEAVES COUNT
-            if ($leave['payment'] === 'Paid') {
+            $leaveType = strtolower(trim($leave['type']));
 
-                if (stripos($leave['availment'], 'Whole Day') !== false) {
-                    $leaveHoursSeconds += 8 * 3600;
-                } elseif (stripos($leave['availment'], 'Half Day') !== false) {
-                    $leaveHoursSeconds += 4 * 3600;
-                }
+            // TOIL is not included in paid leave hours
+            if (in_array($leaveType, ['toil', 'time in lieu off'])) {
+                continue;
+            }
+
+            switch ($leave['payment']) {
+
+                case 'Paid':
+                    $leaveHoursSeconds +=
+                        (int)round($leave['availment_value'] * 8 * 3600);
+                    break;
+
+                case 'Half-day Paid | Half-day Unpaid':
+                    $leaveHoursSeconds +=
+                        (int)round($leave['credit_deducted_amount'] * 8 * 3600);
+                    break;
+
+                case 'Unpaid':
+                default:
+                    // No paid hours
+                    break;
             }
         }
+
 
         $remarks = !empty($parts) ? implode(", ", $parts) : "--";
     }
@@ -535,20 +505,58 @@ foreach ($allDates as $date) {
     $callTime = ensureHHMMSS_php($callTime) ?: "00:00:00";
 
     // --- Compute LOGIN = earliest start_time among NON-EndShift logs
+    // --- Compute LOGIN = earliest start_time among NON-EndShift logs
     $loginDT = null;
     $loginRaw = null;
 
     foreach ($logs as $log) {
-        if (empty($log['start_time'])) continue;
-        if (isEndShiftLog($conn, $log)) continue;
 
-        $startDate = !empty($log['date']) ? $log['date'] : ($log['work_date'] ?? $date);
+        if (empty($log['start_time'])) {
+            continue;
+        }
+
+        if (isEndShiftLog($conn, $log)) {
+            continue;
+        }
+
+        $startDate = !empty($log['date'])
+            ? $log['date']
+            : ($log['work_date'] ?? $date);
+
         $dt = makeLogDateTime($startDate, $log['start_time']);
-        if (!$dt) continue;
 
+        if (!$dt) {
+            continue;
+        }
+
+        // Keep the earliest valid login.
         if ($loginDT === null || $dt < $loginDT) {
             $loginDT = $dt;
             $loginRaw = $log['start_time'];
+        }
+    }
+
+    // ------------------------------------------
+    // HOLIDAY LATE DETECTION
+    // ------------------------------------------
+
+    if (
+        $loginDT !== null &&
+        !empty($schedCallTime) &&
+        ($isRH || $isSH)
+    ) {
+
+        $scheduledCallDateTime = new DateTime(
+            "$date $schedCallTime"
+        );
+
+        if ($loginDT > $scheduledCallDateTime) {
+
+            if ($isRH) {
+                $remarks = 'Regular Holiday - Late';
+            } elseif ($isSH) {
+                $remarks = 'Special Holiday - Late';
+            }
         }
     }
 
@@ -585,28 +593,46 @@ foreach ($allDates as $date) {
         }
     }
 
-    // --- Call time logic
-    $callTime = "00:00:00";
-    foreach ($logs as $log) {
-        if (!empty($log['call_time'])) {
-            $callTime = ensureHHMMSS_php($log['call_time']);
-            break;
+    // ------------------------------------------
+    // CALL TIME LOGIC
+    // ------------------------------------------
+
+    // Scheduler call time takes priority.
+    // Task log call_time is the fallback.
+
+    $callTime = $schedCallTime;
+
+    if (empty($callTime)) {
+
+        foreach ($logs as $log) {
+
+            if (!empty($log['call_time'])) {
+                $callTime = ensureHHMMSS_php($log['call_time']);
+                break;
+            }
         }
     }
+
     $callTime = $callTime ?: "00:00:00";
-    $callDT = new DateTime("{$loginDT->format('Y-m-d')} $callTime");
 
-    // ✅ Use call time if login earlier than call
-    $effectiveLogin = ($loginDT <= $callDT) ? $callDT : $loginDT;
-    $productionBoundaryDT = ($loginDT <= $callDT) ? $callDT : null;
+    $callDT = $loginDT !== null
+        ? new DateTime("{$loginDT->format('Y-m-d')} $callTime")
+        : null;
 
-    // --- Total seconds
-    /*if ($effectiveLogin && $logoutDT) {
-        $totalTime = $logoutDT->getTimestamp() - $effectiveLogin->getTimestamp();
-        if ($totalTime < 0) $totalTime += 86400; // safety for overnight
-    } else {
-        $totalTime = 0;
-    }*/
+    // Use call time if login earlier than call
+    $effectiveLogin = null;
+    $productionBoundaryDT = null;
+
+    if ($loginDT !== null && $callDT !== null) {
+
+        $effectiveLogin = ($loginDT <= $callDT)
+            ? $callDT
+            : $loginDT;
+
+        $productionBoundaryDT = ($loginDT <= $callDT)
+            ? $callDT
+            : null;
+    }
 
     // --- Total seconds (NEW TEST)
     if ($effectiveLogin && $logoutDT) {

@@ -275,7 +275,7 @@ function loadMonthlySummary() {
   let url = "../backend/get_monthly_summary.php";
   let params = [];
 
-  if (["admin", "hr", "executive", "supervisor"].includes(userRole)) {
+  if (["admin", "hr", "executive", "supervisor", "manager-supervisor"].includes(userRole)) {
     // 🔹 Admins use date range
     const startDate = document.getElementById("startDate").value;
     const endDate = document.getElementById("endDate").value;
@@ -501,7 +501,7 @@ function loadMonthlySummary() {
       hideLoadingOverlay(overlay);
 
       // ✅ Show appropriate export buttons based on user role
-      const isAdminLike = ["admin", "hr", "executive", "supervisor"].includes(
+      const isAdminLike = ["admin", "hr", "executive", "supervisor","manager-supervisor"].includes(
         userRole,
       );
 
@@ -625,7 +625,7 @@ if (exportBtn) {
       let start, end, month;
 
       // FOR EXPORT FLAGGING
-      const isAdminLike = ["admin", "hr", "executive", "supervisor"].includes(
+      const isAdminLike = ["admin", "hr", "executive", "supervisor", "manager-supervisor"].includes(
         userRole,
       );
 
@@ -714,7 +714,7 @@ Continue export?`;
         }
       }
 
-      if (["admin", "hr", "executive", "supervisor"].includes(userRole)) {
+      if (["admin", "hr", "executive", "supervisor", "manager-supervisor"].includes(userRole)) {
         start = document.getElementById("startDate")?.value;
         end = document.getElementById("endDate")?.value;
         if (!start || !end) {
@@ -740,7 +740,7 @@ Continue export?`;
           selectedUser.id,
         )}`;
 
-        if (["admin", "hr", "executive", "supervisor"].includes(userRole)) {
+        if (["admin", "hr", "executive", "supervisor", "manager-supervisor"].includes(userRole)) {
           url += `&start=${encodeURIComponent(start)}&end=${encodeURIComponent(
             end,
           )}`;
@@ -765,7 +765,7 @@ Continue export?`;
           selectedUser.id,
         )}`;
 
-        if (["admin", "hr", "executive", "supervisor"].includes(userRole)) {
+        if (["admin", "hr", "executive", "supervisor", "manager-supervisor"].includes(userRole)) {
           url += `&start=${encodeURIComponent(start)}&end=${encodeURIComponent(
             end,
           )}`;
@@ -788,7 +788,7 @@ Continue export?`;
           deptParam,
         )}`;
 
-        if (["admin", "hr", "executive", "supervisor"].includes(userRole)) {
+        if (["admin", "hr", "executive", "supervisor", "manager-supervisor"].includes(userRole)) {
           url += `&start=${encodeURIComponent(start)}&end=${encodeURIComponent(
             end,
           )}`;
@@ -811,7 +811,7 @@ Continue export?`;
           deptParam2,
         )}`;
 
-        if (["admin", "hr", "executive", "supervisor"].includes(userRole)) {
+        if (["admin", "hr", "executive", "supervisor", "manager-supervisor"].includes(userRole)) {
           url += `&start=${encodeURIComponent(start)}&end=${encodeURIComponent(
             end,
           )}`;

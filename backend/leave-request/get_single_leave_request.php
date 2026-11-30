@@ -33,7 +33,7 @@ $fullAccess = ['admin', 'executive', 'hr'];
 /* -----------------------------------------
    ROLE FILTERING
 ------------------------------------------ */
-if ($user_role === 'supervisor') {
+if (in_array($user_role, ['supervisor', 'manager-supervisor'], true)) {
 
     $sql .= "
         AND (
@@ -238,14 +238,14 @@ if ($isOwner && $isPending) {
 /* -------------------------------
    ADMIN / EXEC / HR
 -------------------------------- */
-if (in_array($user_role, ['admin', 'executive', 'hr'])) {
+if (in_array($user_role, ['admin', 'executive', 'hr', 'manager-supervisor'])) {
 
     //$permissions['can_delete'] = true;
 
     if ($isPending) {
         $permissions['can_edit'] = true;
         $permissions['can_approve'] = true;
-        //$permissions['can_cancel'] = true;
+        $permissions['can_cancel'] = true;
     }
 
     if ($isApproved) {
@@ -257,10 +257,12 @@ if (in_array($user_role, ['admin', 'executive', 'hr'])) {
 /* -------------------------------
    SUPERVISOR
 -------------------------------- */
-if ($user_role === 'supervisor') {
+if (in_array($user_role, ['supervisor'])) {
 
     if (!$isOwner && $isPending) {
+        $permissions['can_cancel'] = true;
         $permissions['can_approve'] = true;
+        $permissions['can_edit']   = true;
     }
 
     if ($isOwner && $isPending) {
@@ -270,14 +272,16 @@ if ($user_role === 'supervisor') {
     }
 
     if ($isApproved) {
-        $permissions['can_cancel'] = true;
-        $permissions['can_revert'] = true;
+        $permissions['can_cancel'] = false;
+        //$permissions['can_revert'] = true;
     }
 
     // allow delete for others (based on your rule)
-    if (!$isOwner) {
+    //if (!$isOwner) {
         //$permissions['can_delete'] = true;
-    }
+        //$permissions['can_edit']   = true;
+        //$permissions['can_cancel'] = true;
+    //}
 }
 
 

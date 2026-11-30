@@ -91,8 +91,8 @@
       if (
         !alertShown &&
         lastTrigger !== todayKey &&
-        hours === 8 &&
-        minutes === 22
+        hours === 23 &&
+        minutes === 59
       ) {
         alertShown = true;
 

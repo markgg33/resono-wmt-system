@@ -105,78 +105,75 @@ if ($result->num_rows === 0) {
 
 $request = $result->fetch_assoc();
 
-
 // ====================================================
-//  CHECK APPROVAL PERMISSIONS
+// CHECK APPROVAL PERMISSIONS
 // ====================================================
 $isAllowedToApprove = false;
 
-// Admin / HR / Exec = always allowed
-if (in_array($role, ['admin', 'executive', 'hr'])) {
+if (in_array($role, ['admin', 'executive', 'hr'], true)) {
     $isAllowedToApprove = true;
+} elseif (in_array($role, ['supervisor', 'manager-supervisor'], true)) {
 
-} elseif ($role === 'supervisor') {
+    // A supervisor cannot approve their own request.
+    if ((int)$user_id !== (int)$request['requester_id']) {
 
-    // ❌ Cannot approve own request
-    if ($user_id != $request['requester_id']) {
-
-        // Check if requestor is from same department(s)
         $deptCheck = $conn->prepare("
-            SELECT 1 
-            FROM user_departments ud
-            WHERE ud.user_id = ?
-            AND ud.department_id IN (
-                SELECT department_id FROM user_departments WHERE user_id = ?
-            )
+            SELECT 1
+            FROM user_departments ud_requester
+            INNER JOIN user_departments ud_approver
+                ON ud_requester.department_id = ud_approver.department_id
+            WHERE ud_requester.user_id = ?
+              AND ud_approver.user_id = ?
             LIMIT 1
         ");
 
-        $deptCheck->bind_param("ii", $request['requester_id'], $user_id);
-        $deptCheck->execute();
-        $dResult = $deptCheck->get_result();
+        $requesterId = (int)$request['requester_id'];
+        $approverId = (int)$user_id;
 
-        if ($dResult->num_rows > 0) {
-            $isAllowedToApprove = true;
-        }
+        $deptCheck->bind_param("ii", $requesterId, $approverId);
+        $deptCheck->execute();
+
+        $isAllowedToApprove =
+            $deptCheck->get_result()->num_rows > 0;
+
+        $deptCheck->close();
     }
 }
 
 $request['can_approve'] = $isAllowedToApprove;
 
 // ====================================================
-//  CHECK EDIT PERMISSIONS
+// CHECK EDIT PERMISSIONS
 // ====================================================
 $canEdit = false;
 
-// Only pending requests can be edited
 if ($request['status'] === 'Pending') {
-    if (in_array($role, ['admin', 'executive', 'hr'])) {
-        // Admin/HR/Executive can edit any pending request
+
+    if (in_array($role, ['admin', 'executive', 'hr'], true)) {
         $canEdit = true;
-    } elseif ($role === 'supervisor') {
-        // Supervisor can edit any pending request from their department(s)
+    } elseif (in_array($role, ['supervisor', 'manager-supervisor'], true)) {
+
         $deptCheck = $conn->prepare("
-            SELECT 1 
-            FROM user_departments ud
-            WHERE ud.user_id = ?
-            AND ud.department_id IN (
-                SELECT department_id FROM user_departments WHERE user_id = ?
-            )
+            SELECT 1
+            FROM user_departments ud_requester
+            INNER JOIN user_departments ud_editor
+                ON ud_requester.department_id = ud_editor.department_id
+            WHERE ud_requester.user_id = ?
+              AND ud_editor.user_id = ?
             LIMIT 1
         ");
-        $deptCheck->bind_param("ii", $request['requester_id'], $user_id);
+
+        $requesterId = (int)$request['requester_id'];
+        $editorId = (int)$user_id;
+
+        $deptCheck->bind_param("ii", $requesterId, $editorId);
         $deptCheck->execute();
-        $dResult = $deptCheck->get_result();
-        
-        if ($dResult->num_rows > 0) {
-            $canEdit = true;
-        }
+
+        $canEdit = $deptCheck->get_result()->num_rows > 0;
+
         $deptCheck->close();
     } elseif ($role === 'user') {
-        // Users can only edit their own pending requests
-        if ($user_id == $request['requester_id']) {
-            $canEdit = true;
-        }
+        $canEdit = (int)$user_id === (int)$request['requester_id'];
     }
 }
 
@@ -189,4 +186,3 @@ echo json_encode($request);
 
 $stmt->close();
 $conn->close();
-

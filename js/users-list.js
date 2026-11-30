@@ -1,7 +1,11 @@
 document.addEventListener("DOMContentLoaded", function () {
-  // Pagination state
+  // Pagination and filter state
+
   let currentDepartment = "";
+  let currentSearch = "";
+  let currentStatus = "";
   let currentPage = 1;
+
   const PAGE_SIZE = 10;
 
   loadUsers();
@@ -12,16 +16,56 @@ document.addEventListener("DOMContentLoaded", function () {
     currentDepartment = departmentId;
     currentPage = page;
 
-    let url = "../backend/get_all_users.php?include_inactive=1";
-    if (departmentId) url += `&department_id=${departmentId}`;
+    // Fetch all accounts, including inactive users.
+    // Apply department, search, and status filters in JavaScript.
+    const url = "../backend/get_all_users.php?include_inactive=1";
 
     fetch(url)
       .then((res) => res.json())
       .then((users) => {
-        let tbody = document.querySelector("#usersTable tbody");
+        // Get the users table body
+        const tbody = document.querySelector("#usersTable tbody");
         tbody.innerHTML = "";
 
-        if (!users || users.length === 0) {
+        const searchTerm = currentSearch.trim().toLowerCase();
+
+        const filteredUsers = (users || []).filter((user) => {
+          // 1. Search by name or employee ID
+          const fullName = [user.first_name, user.middle_name, user.last_name]
+            .filter(Boolean)
+            .join(" ")
+            .toLowerCase();
+
+          const employeeId = String(user.employee_id || "").toLowerCase();
+
+          const matchesSearch =
+            !searchTerm ||
+            fullName.includes(searchTerm) ||
+            employeeId.includes(searchTerm);
+
+          // 2. Filter by department.
+          // Supports users assigned to multiple departments.
+          const departments = Array.isArray(user.departments)
+            ? user.departments
+            : [];
+
+          const matchesDepartment =
+            !currentDepartment ||
+            departments.some(
+              (department) =>
+                String(department.id) === String(currentDepartment),
+            ) ||
+            String(user.department_id || "") === String(currentDepartment);
+
+          // 3. Filter by active/inactive status
+          const matchesStatus =
+            !currentStatus ||
+            String(user.status || "").toLowerCase() === currentStatus;
+
+          return matchesSearch && matchesDepartment && matchesStatus;
+        });
+
+        if (filteredUsers.length === 0) {
           tbody.innerHTML = `<tr>
           <td colspan="6" class="text-center text-muted">No results found</td>
         </tr>`;
@@ -30,11 +74,17 @@ document.addEventListener("DOMContentLoaded", function () {
         }
 
         // compute pagination
-        const totalItems = users.length;
+        const totalItems = filteredUsers.length;
+
         const totalPages = Math.max(1, Math.ceil(totalItems / PAGE_SIZE));
+
+        // Prevent an invalid page after filtering
+        currentPage = Math.min(currentPage, totalPages);
+
         const start = (currentPage - 1) * PAGE_SIZE;
         const end = start + PAGE_SIZE;
-        const pagedUsers = users.slice(start, end);
+
+        const pagedUsers = filteredUsers.slice(start, end);
 
         pagedUsers.forEach((user) => {
           let image = user.profile_image
@@ -253,10 +303,32 @@ document.addEventListener("DOMContentLoaded", function () {
       });
   }
 
+  /* =========================================
+   USER ACCOUNT FILTER EVENTS
+========================================= */
+
+  // Department filter
   document
     .getElementById("adminDepartmentFilter")
     .addEventListener("change", function () {
-      loadUsers(this.value, 1);
+      currentDepartment = this.value;
+      loadUsers(currentDepartment, 1);
+    });
+
+  // Search by name or employee ID
+  document
+    .getElementById("userSearchInput")
+    .addEventListener("input", function () {
+      currentSearch = this.value;
+      loadUsers(currentDepartment, 1);
+    });
+
+  // Active / Inactive filter
+  document
+    .getElementById("userStatusFilter")
+    .addEventListener("change", function () {
+      currentStatus = this.value;
+      loadUsers(currentDepartment, 1);
     });
 
   function loadRoles() {

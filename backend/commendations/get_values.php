@@ -21,7 +21,7 @@ require_once "../connection_db.php";
 header('Content-Type: application/json');
 
 // ✅ allow access if internal OR external
-$allowedRoles = ['admin', 'executive', 'hr', 'user', 'supervisor'];
+$allowedRoles = ['admin', 'executive', 'hr', 'user', 'supervisor', 'manager-supervisor'];
 
 if (isset($_SESSION['role']) && !in_array($_SESSION['role'], $allowedRoles)) {
     http_response_code(403);

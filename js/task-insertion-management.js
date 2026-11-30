@@ -206,6 +206,25 @@ function formatDateTime(datetime) {
 }
 
 // ============================================
+// EDIT TASK INSERTION DOM CONTENT
+// ============================================
+
+document.addEventListener("DOMContentLoaded", function () {
+  const editModal = document.getElementById("editTaskInsertionModal");
+
+  if (!editModal) return;
+
+  editModal.addEventListener("hidden.bs.modal", function () {
+    const alertDiv = document.getElementById("editTaskInsertionAlert");
+
+    if (alertDiv) {
+      alertDiv.textContent = "";
+      alertDiv.className = "alert d-none";
+    }
+  });
+});
+
+// ============================================
 // 📋 UNIFIED TASK INSERTION TABLE (Requests + History)
 // ============================================
 document.addEventListener("DOMContentLoaded", function () {
@@ -219,6 +238,12 @@ document.addEventListener("DOMContentLoaded", function () {
 
   const userRole = typeof USER_ROLE !== "undefined" ? USER_ROLE : "user";
 
+  document.addEventListener("reloadTaskInsertions", function () {
+    currentPage = 1;
+
+    loadTaskInsertions(currentPage, searchInput.value, statusFilter.value);
+  });
+
   // ============================================
   // 🔍 LOAD DATA FUNCTION
   // ============================================
@@ -226,12 +251,35 @@ document.addEventListener("DOMContentLoaded", function () {
     tableBody.innerHTML = `<tr><td colspan="10" class="text-center text-muted">Loading...</td></tr>`;
 
     fetch(
-      `../backend/dtr-requests/get_task_insertion_request.php?page=${page}&limit=${limit}&search=${encodeURIComponent(
-        search,
-      )}&status=${encodeURIComponent(status)}`,
+      `../backend/dtr-requests/get_task_insertion_request.php?page=${page}&limit=${limit}&search=${encodeURIComponent(search)}&status=${encodeURIComponent(status)}`,
     )
-      .then((res) => res.json())
+      .then(async (response) => {
+        // A normal fetch() response supports text().
+        const responseText = await response.text();
+
+        let data;
+
+        try {
+          data = JSON.parse(responseText);
+        } catch (error) {
+          console.error("Invalid JSON from task insertion backend:", {
+            httpStatus: response.status,
+            responseText: responseText,
+          });
+
+          throw new Error(`Invalid JSON response (HTTP ${response.status}).`);
+        }
+
+        if (!response.ok) {
+          console.error("Task insertion backend returned an error:", data);
+
+          throw new Error(data.message || `HTTP ${response.status}`);
+        }
+
+        return data;
+      })
       .then((data) => {
+        // KEEP YOUR EXISTING TABLE-RENDERING CODE HERE.
         tableBody.innerHTML = "";
 
         if (!data.success || !data.requests?.length) {
@@ -482,7 +530,15 @@ function viewRequest(request_uid) {
 // ✏️ EDIT TASK INSERTION REQUEST
 // ============================================
 function editRequest(request_uid) {
-  console.log("Opening edit modal for request:", request_uid);
+  // Clear any previous success or error message.
+  const alertDiv = document.getElementById("editTaskInsertionAlert");
+
+  if (alertDiv) {
+    alertDiv.textContent = "";
+    alertDiv.className = "alert d-none";
+  }
+
+  //console.log("Opening edit modal for request:", request_uid);
 
   fetch(
     `../backend/dtr-requests/get_task_insertion_details.php?request_uid=${encodeURIComponent(
@@ -507,8 +563,12 @@ function editRequest(request_uid) {
       // ============================================
 
       const modalEl = document.getElementById("editTaskInsertionModal");
-      const workModeSelect = document.getElementById("editTaskInsertionWorkMode");
-      const taskSelect = document.getElementById("editTaskInsertionDescription");
+      const workModeSelect = document.getElementById(
+        "editTaskInsertionWorkMode",
+      );
+      const taskSelect = document.getElementById(
+        "editTaskInsertionDescription",
+      );
 
       if (!modalEl || !workModeSelect || !taskSelect) {
         console.error("Edit modal elements not found.");
@@ -520,7 +580,8 @@ function editRequest(request_uid) {
       // POPULATE BASIC INFORMATION
       // ============================================
 
-      document.getElementById("editTaskInsertionRequestUid").value = req.request_uid || "";
+      document.getElementById("editTaskInsertionRequestUid").value =
+        req.request_uid || "";
 
       document.getElementById("editTaskInsertionRequestIdDisplay").textContent =
         req.request_uid || "--";
@@ -531,15 +592,15 @@ function editRequest(request_uid) {
       document.getElementById("editTaskInsertionDateDisplay").textContent =
         req.task_date || "N/A";
 
-      document.getElementById("editTaskInsertionReason").value = req.reason || "";
+      document.getElementById("editTaskInsertionReason").value =
+        req.reason || "";
 
       // ============================================
       // POPULATE TIME
       // ============================================
 
-      document.getElementById("editTaskInsertionStartTime").value = req.start_time
-        ? req.start_time.substring(0, 5)
-        : "";
+      document.getElementById("editTaskInsertionStartTime").value =
+        req.start_time ? req.start_time.substring(0, 5) : "";
 
       document.getElementById("editTaskInsertionEndTime").value = req.end_time
         ? req.end_time.substring(0, 5)
@@ -663,90 +724,122 @@ function loadEditTaskDescriptions(workModeId, selectedTaskId = null) {
 // ============================================// 🔄 WORK MODE CHANGE EVENT FOR EDIT MODAL
 // ============================================
 document.addEventListener("DOMContentLoaded", function () {
-  const editWorkModeSelect = document.getElementById("editTaskInsertionWorkMode");
-  
+  const editWorkModeSelect = document.getElementById(
+    "editTaskInsertionWorkMode",
+  );
+
   if (editWorkModeSelect) {
     editWorkModeSelect.addEventListener("change", function () {
       const workModeId = this.value;
       console.log("Work mode changed in edit modal:", workModeId);
-      
+
       if (workModeId) {
         loadEditTaskDescriptions(workModeId);
       } else {
-        const taskSelect = document.getElementById("editTaskInsertionDescription");
-        taskSelect.innerHTML = '<option value="">Select Work Mode First</option>';
+        const taskSelect = document.getElementById(
+          "editTaskInsertionDescription",
+        );
+        taskSelect.innerHTML =
+          '<option value="">Select Work Mode First</option>';
         taskSelect.disabled = true;
       }
     });
   }
 });
 
-// ============================================// �💾 SAVE EDITED TASK INSERTION REQUEST
+// ============================================//
+// �💾 SAVE EDITED TASK INSERTION REQUEST
 // ============================================
+
 document.addEventListener("DOMContentLoaded", function () {
   const saveBtn = document.getElementById("saveEditTaskInsertionBtn");
-  if (!saveBtn) return;
+  const form = document.getElementById("editTaskInsertionForm");
 
-  saveBtn.addEventListener("click", function () {
-    const form = document.getElementById("editTaskInsertionForm");
+  if (!saveBtn || !form) return;
+
+  const originalButtonHTML = '<i class="fa-solid fa-save"></i> Save Changes';
+
+  function showEditAlert(message, type) {
+    const alertDiv = document.getElementById("editTaskInsertionAlert");
+
+    if (!alertDiv) return;
+
+    alertDiv.className = `alert alert-${type}`;
+    alertDiv.textContent = message;
+    alertDiv.classList.remove("d-none");
+  }
+
+  saveBtn.addEventListener("click", async function (event) {
+    event.preventDefault();
+
+    if (saveBtn.disabled) return;
+
     const formData = new FormData(form);
 
-    // Validate required fields
     if (
       !formData.get("work_mode_id") ||
       !formData.get("task_description_id") ||
       !formData.get("start_time") ||
-      !formData.get("reason")
+      !formData.get("reason")?.trim()
     ) {
       showEditAlert("Please fill in all required fields.", "danger");
       return;
     }
 
-    // Disable button to prevent double submission
     saveBtn.disabled = true;
     saveBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Saving...';
 
-    fetch("../backend/dtr-requests/update_task_insertion_request.php", {
-      method: "POST",
-      body: formData,
-    })
-      .then((res) => res.json())
-      .then((data) => {
-        if (data.success) {
-          showEditAlert(data.message, "success");
-          setTimeout(() => {
-            const modalEl = document.getElementById("editTaskInsertionModal");
-            const modalInstance = bootstrap.Modal.getInstance(modalEl);
-            if (modalInstance) modalInstance.hide();
+    try {
+      const response = await fetch(
+        "../backend/dtr-requests/update_task_insertion_request.php",
+        {
+          method: "POST",
+          body: formData,
+        },
+      );
 
-            // Reload the table
-            document.dispatchEvent(new CustomEvent("reloadTaskInsertions"));
-          }, 1500);
-        } else {
-          showEditAlert(data.message || "Failed to update request.", "danger");
-          saveBtn.disabled = false;
-          saveBtn.innerHTML = '<i class="fa-solid fa-save"></i> Save Changes';
+      const responseText = await response.text();
+      let data;
+
+      try {
+        data = JSON.parse(responseText);
+      } catch {
+        console.error("Invalid JSON from update endpoint:", responseText);
+        throw new Error("The server returned an invalid response.");
+      }
+
+      if (!response.ok || !data.success) {
+        throw new Error(
+          data.message || `Update failed (HTTP ${response.status}).`,
+        );
+      }
+
+      showEditAlert(data.message || "Request updated successfully.", "success");
+
+      // Close modal after showing success.
+      setTimeout(() => {
+        const modalEl = document.getElementById("editTaskInsertionModal");
+        const modalInstance = bootstrap.Modal.getInstance(modalEl);
+
+        if (modalInstance) {
+          modalInstance.hide();
         }
-      })
-      .catch((err) => {
-        console.error("Error updating request:", err);
-        showEditAlert("Unable to connect to the server.", "danger");
+
+        // Trigger the table's reload listener.
+        document.dispatchEvent(new CustomEvent("reloadTaskInsertions"));
+
         saveBtn.disabled = false;
-        saveBtn.innerHTML = '<i class="fa-solid fa-save"></i> Save Changes';
-      });
+        saveBtn.innerHTML = originalButtonHTML;
+      }, 1000);
+    } catch (err) {
+      console.error("Error updating task insertion request:", err);
+
+      showEditAlert(err.message || "Unable to update the request.", "danger");
+
+      saveBtn.disabled = false;
+      saveBtn.innerHTML = originalButtonHTML;
+    }
   });
-
-  // Helper function to show alerts in edit modal
-  function showEditAlert(message, type) {
-    const alertDiv = document.getElementById("editTaskInsertionAlert");
-    alertDiv.className = `alert alert-${type}`;
-    alertDiv.textContent = message;
-    alertDiv.classList.remove("d-none");
-
-    setTimeout(() => {
-      alertDiv.classList.add("d-none");
-    }, 5000);
-  }
 });
 
 // ============================================
@@ -780,12 +873,17 @@ function updateRequestStatus(request_uid, newStatus) {
       alertContainer?.appendChild(alertDiv);
 
       if (data.success) {
+        // Automatically dismiss the success message after 2 seconds.
+        setTimeout(() => {
+          alertDiv.remove();
+        }, 2000);
+
+        // Close modal and reload the table.
         setTimeout(() => {
           const modalEl = document.getElementById("viewTaskInsertionModal");
           const modalInstance = bootstrap.Modal.getInstance(modalEl);
           modalInstance?.hide();
 
-          // reload table
           document.dispatchEvent(new CustomEvent("reloadTaskInsertions"));
         }, 1000);
       }

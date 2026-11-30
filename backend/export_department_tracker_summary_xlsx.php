@@ -304,7 +304,7 @@ foreach ($users as $u) {
 
         $sheet->setCellValue(
             "T{$r}",
-            '=IF(S' . $r . '="Absent","ABSENT",IF(S' . $r . '="Callback","-",IF(S' . $r . '="OFF","-",IF(AND(S' . $r . '="--",C' . $r . '>D' . $r . '),"LATE","-"))))'
+            '=IF(OR(S' . $r . '="Absent",S' . $r . '="ABSENT",S' . $r . '="Regular Holiday - Absent",S' . $r . '="Special Holiday - Absent"),"ABSENT",IF(OR(S' . $r . '="Callback",S' . $r . '="OFF"),"-",IF(AND(S' . $r . '="--",C' . $r . '>D' . $r . '),"LATE","-")))'
         );
 
         $sheet->setCellValue(
@@ -488,19 +488,24 @@ ORDER BY work_date ASC, start_time ASC
     // --------------------------------------
     // FETCH LEAVE DATA
     // --------------------------------------
-    $leaveQuery = "
-SELECT 
-    lrd.leave_date,
-    lrd.availment,
-    lrd.leave_type,
-    lr.leave_payment_status
-FROM leave_request_dates lrd
-JOIN leave_requests lr ON lr.id = lrd.leave_request_id
-WHERE lr.user_id = ?
-  AND lr.status = 'Approved'
-  AND lrd.leave_date BETWEEN ? AND ?
-";
 
+    $leaveQuery = "
+    SELECT
+        lrd.id,
+        lrd.leave_date,
+        lrd.availment,
+        lrd.leave_type,
+        lrd.status AS date_status,
+        lrd.leave_payment_status,
+        lrd.credit_deducted_amount
+    FROM leave_request_dates lrd
+    JOIN leave_requests lr ON lr.id = lrd.leave_request_id
+    WHERE lr.user_id = ?
+      AND lr.status = 'Approved'
+      AND lrd.status = 'Approved'
+      AND lrd.leave_date BETWEEN ? AND ?
+    ORDER BY lrd.leave_date, lrd.id
+";
 
     $stmtLeave = $conn->prepare($leaveQuery);
     $stmtLeave->bind_param("iss", $userId, $monthStart, $monthEnd);
@@ -508,17 +513,20 @@ WHERE lr.user_id = ?
     $resLeave = $stmtLeave->get_result();
 
     $leaveByDate = [];
+
     while ($row = $resLeave->fetch_assoc()) {
         $date = $row['leave_date'];
         $leaveByDate[$date][] = $row;
     }
+
     $stmtLeave->close();
+
 
     // --------------------------------------
     // FETCH SCHEDULER CODES (OFF/ABSENT/CB/PH)
     // --------------------------------------
     $schedStmt = $conn->prepare("
-    SELECT work_date, schedule_code
+    SELECT work_date, schedule_code, call_time
     FROM scheduler_days
     WHERE user_id = ?
       AND work_date BETWEEN ? AND ?
@@ -527,10 +535,19 @@ WHERE lr.user_id = ?
     $schedStmt->execute();
     $schedRes = $schedStmt->get_result();
 
-    $scheduleByDate = []; // YYYY-MM-DD => CODE
+    $scheduleByDate = [];          // Display label by date
+    $scheduleCodeRawByDate = [];   // Original scheduler code
+    $scheduleCallTimeByDate = [];  // Assigned call time
+
     while ($r = $schedRes->fetch_assoc()) {
         $d = $r['work_date'];
         $code = strtoupper(trim((string)($r['schedule_code'] ?? '')));
+
+        // Preserve original scheduler code before normalization
+        $scheduleCodeRawByDate[$d] = $code;
+
+        // Preserve assigned call time
+        $scheduleCallTimeByDate[$d] = $r['call_time'] ?? null;
 
         // normalize variants
         if ($code === 'OFFDAY' || $code === 'OFF-DAY') $code = 'OFF';
@@ -542,6 +559,11 @@ WHERE lr.user_id = ?
         if ($code === 'SPND') $code = 'Suspended';
         if ($code === 'CB') $code = 'Callback';
         if ($code === '') continue;
+        // new codes
+        if ($code === 'CBRH') $code = 'Callback - Regular Holiday';
+        if ($code === 'CBSH') $code = 'Callback - Special Holiday';
+        if ($code === 'RH - ABSENT') $code = 'Regular Holiday - Absent';
+        if ($code === 'SH - ABSENT') $code = 'Special Holiday - Absent';
 
         $scheduleByDate[$d] = $code;
     }
@@ -676,24 +698,12 @@ WHERE lr.user_id = ?
 
     foreach ($dailyLogs as $date => $logs) {
 
+
         $leaveHoursSeconds = 0;
 
         if (isset($leaveByDate[$date])) {
-
             foreach ($leaveByDate[$date] as $leave) {
-
-                if (($leave['leave_payment_status'] ?? '') === 'Paid' &&
-                    !in_array(strtolower(trim($leave['leave_type'])), ['toil', 'time in lieu off'])
-                ) {
-
-                    $availment = floatval($leave['availment']);
-
-                    if ($availment >= 1) {
-                        $leaveHoursSeconds += 8 * 3600;
-                    } elseif ($availment == 0.5) {
-                        $leaveHoursSeconds += 4 * 3600;
-                    }
-                }
+                $leaveHoursSeconds += calculatePaidLeaveHours($leave);
             }
         }
 
@@ -703,14 +713,20 @@ WHERE lr.user_id = ?
 
         $remarks = pickRemarks($leaveRemark, $scheduleByDate, $date);
 
+
         // -------------------------
         // CALL TIME (first non-empty)
         // -------------------------
-        $callTime = null;
-        foreach ($logs as $log) {
-            if (!empty($log['call_time'])) {
-                $callTime = $log['call_time'];
-                break;
+        // Prefer scheduler-assigned call time.
+        // Fall back to task log call time if no scheduler call time exists.
+        $callTime = $scheduleCallTimeByDate[$date] ?? null;
+
+        if (empty($callTime)) {
+            foreach ($logs as $log) {
+                if (!empty($log['call_time'])) {
+                    $callTime = $log['call_time'];
+                    break;
+                }
             }
         }
 
@@ -972,18 +988,36 @@ WHERE lr.user_id = ?
 
         $remarks = pickRemarks($leaveRemark, $scheduleByDate, $d);
 
-        // Scheduled to work but no logs and no leave
-        $today = date('Y-m-d');
+        $rawScheduleCode = $scheduleCodeRawByDate[$d] ?? '';
+        $schedCallTime = $scheduleCallTimeByDate[$d] ?? null;
+
+        $hasCallTime = !empty($schedCallTime);
+        $hasApprovedLeave = !empty($leaveByDate[$d]);
+
+        $codesWithCallTime = ['W', 'CB', 'CBRH', 'CBSH', 'RH', 'SH'];
+
+        $requiresAttendance =
+            in_array($rawScheduleCode, $codesWithCallTime, true)
+            && $hasCallTime;
+
+        // Only evaluate absence after the scheduled work date has ended
+        $now = new DateTime();
+        $endOfWorkDate = new DateTime($d . ' 23:59:00');
+
+        $isPastDate = ($now >= $endOfWorkDate);
 
         if (
-            ($scheduleByDate[$d] ?? '') === 'W' &&
-            empty($dailyLogs[$d]) &&
-            empty($leaveByDate[$d]) &&
-            $d < $today // ✅ only mark as ABSENT if day has passed
+            $requiresAttendance &&
+            !$hasApprovedLeave &&
+            $isPastDate
         ) {
-            $remarks = 'ABSENT';
-        } else {
-            $remarks = pickRemarks($leaveRemark, $scheduleByDate, $d);
+            if ($rawScheduleCode === 'RH') {
+                $remarks = 'Regular Holiday - Absent';
+            } elseif ($rawScheduleCode === 'SH') {
+                $remarks = 'Special Holiday - Absent';
+            } else {
+                $remarks = 'ABSENT';
+            }
         }
 
         // Skip days with nothing to display
@@ -991,22 +1025,15 @@ WHERE lr.user_id = ?
             continue;
         }
 
+
         $leaveHoursSeconds = 0;
 
         if (isset($leaveByDate[$d])) {
             foreach ($leaveByDate[$d] as $leave) {
-                if (($leave['leave_payment_status'] ?? '') === 'Paid' &&
-                    !in_array(strtolower(trim($leave['leave_type'])), ['toil', 'time in lieu off'])
-                ) {
-                    $availment = floatval($leave['availment']);
-                    if ($availment >= 1) {
-                        $leaveHoursSeconds += 8 * 3600;
-                    } elseif ($availment == 0.5) {
-                        $leaveHoursSeconds += 4 * 3600;
-                    }
-                }
+                $leaveHoursSeconds += calculatePaidLeaveHours($leave);
             }
         }
+
 
         $mtd['total'] += $leaveHoursSeconds;
         $mtd['leave_hours'] += $leaveHoursSeconds;
@@ -1014,7 +1041,7 @@ WHERE lr.user_id = ?
         $finalSummary[] = [
             'date' => $d,
             'login' => null,
-            'call_time' => null,
+            'call_time' => $schedCallTime,
             'logout' => null,
             'total' => $leaveHoursSeconds,
             'production' => 0,
@@ -1095,34 +1122,97 @@ function getWorkModeName($conn, $modeId)
     return $name;
 }
 
+
+function calculatePaidLeaveHours(array $leave): int
+{
+    $availment = (float)($leave['availment'] ?? 0);
+    $paymentStatus = trim($leave['leave_payment_status'] ?? '');
+
+    $leaveType = strtolower(trim($leave['leave_type'] ?? ''));
+
+    // TOIL does not contribute to paid leave hours
+    if (in_array($leaveType, ['toil', 'time in lieu off'], true)) {
+        return 0;
+    }
+
+    // Fully paid leave
+    if ($paymentStatus === 'Paid') {
+        return (int)round($availment * 8 * 3600);
+    }
+
+    // Half-day paid portion of a whole-day leave
+    if ($paymentStatus === 'Half-day Paid | Half-day Unpaid') {
+        $paidCredits = (float)($leave['credit_deducted_amount'] ?? 0);
+
+        return (int)round($paidCredits * 8 * 3600);
+    }
+
+    // Unpaid leave
+    return 0;
+}
+
+
+
 function buildLeaveRemark(array $leaves)
 {
-    if (empty($leaves)) return null;
+    if (empty($leaves)) {
+        return null;
+    }
 
     $types = [];
     $availments = [];
-    $paidFlags = [];
+    $paymentStatuses = [];
 
-    foreach ($leaves as $l) {
-        $types[] = $l['leave_type'];
+    foreach ($leaves as $leave) {
 
-        if ((float)$l['availment'] === 0.5) {
+        $types[] = trim($leave['leave_type']);
+
+        $availment = (float)$leave['availment'];
+
+        if (abs($availment - 0.5) < 0.001) {
             $availments[] = 'Half Day';
-        } elseif ((float)$l['availment'] === 1.0) {
+        } elseif (abs($availment - 1.0) < 0.001) {
             $availments[] = 'Whole Day';
         } else {
-            $availments[] = $l['availment'] . ' Day';
+            $availments[] = $availment . ' Day';
         }
 
-        $paidFlags[] = ($l['leave_payment_status'] === 'Paid') ? 'Paid' : 'Unpaid';
+        $paymentStatuses[] = trim(
+            $leave['leave_payment_status'] ?? 'Unpaid'
+        );
     }
 
-    $typeLabel = count(array_unique($types)) > 1 ? 'Mixed Leave' : $types[0];
-    $availmentLabel = count(array_unique($availments)) > 1 ? 'Mixed' : $availments[0];
-    $paidLabel = count(array_unique($paidFlags)) > 1 ? 'Mixed' : $paidFlags[0];
+    $typeLabel = count(array_unique($types)) > 1
+        ? 'Mixed Leave'
+        : $types[0];
+
+    $availmentLabel = count(array_unique($availments)) > 1
+        ? 'Mixed'
+        : $availments[0];
+
+    $uniqueStatuses = array_unique($paymentStatuses);
+
+    // Special partial-payment status takes priority
+    if (in_array(
+        'Half-day Paid | Half-day Unpaid',
+        $uniqueStatuses,
+        true
+    )) {
+        $paidLabel = 'Half-day Paid | Half-day Unpaid';
+    } elseif (
+        in_array('Paid', $uniqueStatuses, true) &&
+        in_array('Unpaid', $uniqueStatuses, true)
+    ) {
+        $paidLabel = 'Mixed';
+    } elseif (in_array('Unpaid', $uniqueStatuses, true)) {
+        $paidLabel = 'Unpaid';
+    } else {
+        $paidLabel = 'Paid';
+    }
 
     return "{$typeLabel} ({$availmentLabel}) - {$paidLabel}";
 }
+
 
 // REVISED FUNCTION TO ADD ABSENT
 function pickRemarks(?string $leaveRemark, array $scheduleByDate, string $date): string

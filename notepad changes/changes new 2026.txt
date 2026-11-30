@@ -300,7 +300,6 @@ add-user-modal changed departmentdropdown to adduserdepartmentdropdown and the c
 toggle-department.js
 admin-dashboard changes
 
-
 05082026
 
 get_billing_by_department.php
@@ -654,27 +653,25 @@ pushed to git repository
 index.php (root login)
 get_user_amendments.php
 
-
 NEW API KEY: sk-cc4c2b85f067e4eb-942bc7-73bff8a6
 
 08142026
 
 NOTE: PULL STAGING updates TO PC VS CODE
 
-push to repository tomorrow:
-revised-user-requests.js
-task-insertionhistory.js
-task-insertion-management.js
+push to repository tomorrow 
+revised-user-requests.js (Pagination for USER role)
+task-insertion-history.js 
+task-insertion-management.js (Revised pagination for the task management module
 
-For checking tomorrow (ACHIEVED):
-get_user_amendments.php
-submit-amendment.php (Need to create a new function where the system will fetch the day's tagging and analyze it before dtr amendment approval)
+For checking tomorrow (ACHIEVED / DEPLOYED):
+get_user_amendments.php (aligned for new time old time columns)
 
 (IN STAGING)
-changes for unfiied-amendments.js
+changes for unified-amendments.js
 revised process_amendment.php file (backed up / full revision and comment removal)
 
-08172026
+08172026 (ADDED INDIVIDUAL EMPLOYEE DROPDOWN)
 
 fetch_pie_graph.php CHANGES
 data-visualization.js
@@ -710,7 +707,7 @@ load-monthly-summary.js (changes)
 
 admin dashboard added HOOP inside user task logs view
 
-new file update_task_log_hoop.php
+update_task_log_hoop.php new file 
 
 login.js added shake for invalid auth
 
@@ -718,3 +715,296 @@ login.js added shake for invalid auth
 
 export_department_csv.php (adding hoop to the export)
 export_mtd_csv.php
+notepad notes updated 
+
+export_tracker_summary_xlsx.php
+export_department_tracker_summary.php
+
+08242026
+
+load-monthly-summary.js (CHANGES HOOP ALERT INTO CONFIRMATION)
+
+09102026
+
+changed get_all_users to sort alphabetically
+new backend reset_user_password.php
+added functions inside users-list.js
+
+09142026
+
+will add confirmation before submitting an amendment and disable the button while processing
+
+09162026
+
+added 2:00 AM and 2:30 AM for the scheduler, start-tag-task.js
+admin-dashboard and user-dashboard changes related to the new call time
+
+for time picker implementation:
+
+scheduler.js
+start-tag-task.js
+admin user dashboard 
+global.css 
+
+09172026
+
+will implement the reset pass in staging and sort alphabetically
+get_all_users.php
+reset_user_password.php
+users-list.js
+
+admin-edit-request-modal.php
+unified-amendments.js
+get_admin_amendments.php
+
+09182026 (DEPLOYED - 09/24/2026)	
+
+added 2:00 AM and 2:30 AM for the scheduler, start-tag-task.js
+admin-dashboard and user-dashboard changes related to the new call time
+
+for time picker implementation:
+
+scheduler.js
+start-tag-task.js
+admin user dashboard (remove some call time and changes call time dropdown to time picker)
+global.css 
+
+For amendment revisions
+
+admin-edit-request-modal.php
+unified-amendments.js
+get_admin_amendments.php
+
+09212026
+
+remove inactive accounts and in export:
+
+users-list.js
+get_all_users.php
+all export files with php extension
+get_users_by_department.php
+
+
+adding task insertion flagging in export:
+
+check_pending_requests_for_export.php
+load-monthly-summary.js
+
+
+09232026
+
+added credit restoration for RH - save_scheduler_batch.php
+
+new files for the task insertion edit:
+
+update_task_insertion_request.php new
+edit-task-insertion-modal.php
+get_task_insertion_details.php
+task-insertion-management.js
+
+
+09252026
+
+FOR STAGING DEPLOYMENT (changes)(staging deployed 10/5/2026)
+insert_task_request.php
+update_task_insertion_status.php
+
+09282026
+
+removed obsolete comments for insert task request and the update task insertion status
+
+10012026
+
+FOR TASK INSERTION ISSUE
+
+insert_task_request.php changes (local = ?) (original is still available in prod)
+update_task_insertion_status.php (local = ?)(original is still available in prod)
+check_pending_request_for_export.php (in staging)
+
+CHANGES FOR OT LOGIC
+ot-requests-modal.php
+ot-requests.js
+new file get_ot_request_options.php
+revisions:
+- submit_overtime_request.php
+- approve_ot_request.php
+- reject_ot_request.php
+
+added revert action to supervisor
+get_single_leave_request.php
+
+10022026
+
+ot-requests.js changes due to UI revision
+approve and reject backend
+submit_overtime_request.php
+
+new column for visible requestor
+
+ALTER TABLE ot_requests
+ADD COLUMN requested_by INT(11) NULL AFTER user_id,
+ADD KEY idx_requested_by (requested_by),
+ADD CONSTRAINT fk_ot_requested_by
+    FOREIGN KEY (requested_by)
+    REFERENCES users(id)
+    ON DELETE SET NULL;
+
+modified to allow residual OT for submit and update
+get_single_ot_request.php (displays requestor)
+submit_overtime_request.php
+
+
+//residual OT filing
+
+ot_validation_helpers.php
+submit_overtime_request.php
+
+10052026
+
+changes for:
+get_ot_request_options.php (removed supervisor for supervisor dropdown) deploy to stg
+submit_overtime_request.php (added supervisor to SQL filter) deploy to stg
+update_ot_request.php
+get_single_ot_request.php
+
+10072026
+
+get_single_ot_request.php (deployed to STG)
+get_ot_request_option.php (deployed to STG)
+ot-request.js (deployed to STG)
+
+
+===TASK INSERTION FOR TESTING (IN STAGING)===
+insert_task_request.php
+update_task_insertion_status.php
+
+10082026
+
+===LEAVE REQUEST REVISION===
+
+ALTER TABLE leave_request_dates
+ADD COLUMN status ENUM('Pending', 'Approved', 'Rejected')
+NOT NULL DEFAULT 'Pending'
+AFTER availment; (ALREADY EXISTING) NEEDED
+
+get_single_leave_request.php
+
+leave-request.js
+
+create-leave-request-modal.php
+
+approve_leave_request.php
+
+global.css
+
+reject_leave_request.php
+
+cancel_leave_request.php
+
+// To determine which to deduct
+ALTER TABLE leave_request_dates
+ADD COLUMN credit_deducted TINYINT(1) NOT NULL DEFAULT 0;
+
+unchecked dates are automatically rejected when approving
+
+DISABLE APPROVE REJECT BUTTON IF NO CHECKBOX IS TICKED
+
+
+===DTR AMENDMENTS MODULE FIXES===
+unified-amendments.js
+get_admin_amendments.php
+
+
+10122026
+
+==OT issues fix==
+
+update_ot_request.php
+get_single_ot_request.php
+ot-request.js
+
+==enhancements==
+
+USER MODULE
+admin-dashboard.php (for user module)
+users-list.js
+get_all_users.php
+
+10132026
+
+==OT issues fix (SUPERVISOR TO SUPERVISOR)==
+
+get_ot_request_option.php
+approve_ot_request.php
+reject-ot_request.php
+update_ot_request.php
+
+SCHEDULER ENHANCEMENTS
+admin-dashboard.php (for scheduler module)
+get_scheduler_matrix.php
+scheduler.js
+get_scheduler_employees.php (new file to fetch users)
+
+
+10192026
+
+switch_task.php
+start-tag-task.js
+approve_leave_request.php (removed SH for leave deduction)
+get_approved_leave_days.php (Now checks individual dates inside the request)
+
+for manager-supervisor role implementation
+login.php
+admin-dashboard.php
+
+10202026
+
+RUN THIS:
+
+ALTER TABLE leave_request_dates
+ADD COLUMN leave_payment_status
+ENUM('Paid', 'Unpaid') NULL DEFAULT NULL;
+
+approve_leave_request.php changes
+get_approved_leave_days.php changes
+get_leave_requests.php
+
+for manager-supervisor role implementation (adding manager-supervisor)
+
+login.php
+admin-dashboard.php
+get_user_statuses.php
+get_user_departments.php
+
+==OT LOGICS==
+get_ot_request_options.php
+submit_overtime_request.php
+ot-requests.js
+update_ot_request.php
+approve_ot_request.php
+get_single_ot_request.php
+get_ot_requests.php
+reject_ot_request.php
+
+
+10222026
+get_ot_requests.php
+
+
+10262026
+
+revise leave_request_dates table
+
+ALTER TABLE leave_request_dates
+    ADD COLUMN credit_deducted_amount DECIMAL(5,2)
+        NOT NULL DEFAULT 0.00,
+    MODIFY COLUMN leave_payment_status
+        ENUM(
+            'Paid',
+            'Unpaid',
+            'Half-day Paid | Half-day Unpaid'
+        ) NULL DEFAULT NULL;
+
+revised approve_leave_request.php
+
+

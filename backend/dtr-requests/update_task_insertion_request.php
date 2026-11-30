@@ -116,7 +116,7 @@ if (in_array($role, ['admin', 'executive', 'hr'])) {
 }
 
 // Supervisor
-elseif ($role === 'supervisor') {
+elseif ($role === 'supervisor' || $role === 'manager-supervisor') {
 
     $deptCheck = $conn->prepare("
         SELECT 1

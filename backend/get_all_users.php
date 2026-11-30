@@ -131,12 +131,19 @@ $params = [];
 $types = '';
 $whereConditions = [];
 
+
 if (!empty($departmentIds)) {
     $placeholders = implode(',', array_fill(0, count($departmentIds), '?'));
-    $whereConditions[] = "COALESCE(d.id, d2.id) IN ($placeholders)";
-    $types = str_repeat('i', count($departmentIds));
-    $params = $departmentIds;
+
+    $whereConditions[] = "(
+        ud.department_id IN ($placeholders)
+        OR u.department_id IN ($placeholders)
+    )";
+
+    $types = str_repeat('i', count($departmentIds) * 2);
+    $params = array_merge($departmentIds, $departmentIds);
 }
+
 
 // Exclude inactive users unless explicitly requested
 if (!$includeInactive) {
@@ -318,4 +325,3 @@ echo json_encode([
     "total_pages" => ceil($total / $limit)
 ]);
 */
-

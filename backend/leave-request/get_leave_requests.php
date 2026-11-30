@@ -6,8 +6,8 @@ header('Content-Type: application/json');
 $user_id   = $_SESSION['user_id'] ?? null;
 $user_role = $_SESSION['role'] ?? null;
 
-$page   = intval($_GET['page'] ?? 1);
-$limit  = intval($_GET['limit'] ?? 10);
+$page   = max(1, intval($_GET['page'] ?? 1));
+$limit  = max(1, min(100, intval($_GET['limit'] ?? 10)));
 $search = trim($_GET['search'] ?? '');
 $status = trim($_GET['status'] ?? '');
 $offset = ($page - 1) * $limit;
@@ -46,14 +46,79 @@ SELECT
     CONCAT(u.first_name, ' ', u.last_name) AS employee_name,
     lr.status,
     CONCAT(cb.first_name, ' ', cb.last_name) AS checked_by_name,
-    CASE 
+
+
+
+CASE
     WHEN lr.status = 'Cancelled' THEN NULL
-    ELSE lr.leave_payment_status
+
+    WHEN NOT EXISTS (
+        SELECT 1
+        FROM leave_request_dates lrd
+        WHERE lrd.leave_request_id = lr.id
+          AND lrd.status = 'Approved'
+    ) THEN NULL
+
+    /* Mixed: any partially paid entry */
+    WHEN EXISTS (
+        SELECT 1
+        FROM leave_request_dates lrd
+        WHERE lrd.leave_request_id = lr.id
+          AND lrd.status = 'Approved'
+          AND lrd.leave_payment_status =
+              'Half-day Paid | Half-day Unpaid'
+    ) THEN 'Mixed'
+
+    /* Mixed: at least one Paid and one Unpaid entry */
+    WHEN EXISTS (
+        SELECT 1
+        FROM leave_request_dates lrd
+        WHERE lrd.leave_request_id = lr.id
+          AND lrd.status = 'Approved'
+          AND lrd.leave_payment_status = 'Paid'
+    )
+    AND EXISTS (
+        SELECT 1
+        FROM leave_request_dates lrd
+        WHERE lrd.leave_request_id = lr.id
+          AND lrd.status = 'Approved'
+          AND (
+              lrd.leave_payment_status = 'Unpaid'
+              OR lrd.leave_payment_status IS NULL
+          )
+    ) THEN 'Mixed'
+
+    /* All approved entries are Unpaid */
+    WHEN EXISTS (
+        SELECT 1
+        FROM leave_request_dates lrd
+        WHERE lrd.leave_request_id = lr.id
+          AND lrd.status = 'Approved'
+          AND (
+              lrd.leave_payment_status = 'Unpaid'
+              OR lrd.leave_payment_status IS NULL
+          )
+    ) THEN 'Unpaid'
+
+    /* All approved entries are Paid */
+    WHEN EXISTS (
+        SELECT 1
+        FROM leave_request_dates lrd
+        WHERE lrd.leave_request_id = lr.id
+          AND lrd.status = 'Approved'
+          AND lrd.leave_payment_status = 'Paid'
+    ) THEN 'Paid'
+
+    ELSE NULL
 END AS leave_payment_status
+
+
+
 FROM leave_requests lr
 JOIN users u ON u.id = lr.user_id
 LEFT JOIN users cb ON cb.id = lr.checked_by
 ";
+
 
 /* -----------------------------
    WHERE CLAUSE BASED ON ROLE
@@ -62,55 +127,92 @@ $where  = [];
 $params = [];
 $types  = "";
 
-/**
- * REGULAR USER → OWN ONLY
- */
-if ($user_role === 'user') {
+$userRole = strtolower(trim((string) $user_role));
 
-    $where[]  = "lr.user_id = ?";
-    $params[] = $user_id;
-    $types   .= "i";
+/**
+ * REGULAR USER → OWN REQUESTS ONLY
+ */
+if ($userRole === 'user') {
+
+    $where[] = "lr.user_id = ?";
+    $params[] = (int) $user_id;
+    $types .= "i";
 }
 
 /**
- * SUPERVISOR → OWN + DEPARTMENT + RECIPIENT
+ * SUPERVISOR → OWN REQUESTS + REGULAR USERS
+ * FROM THEIR DEPARTMENT(S)
+ *
+ * Does NOT show requests submitted by supervisors
+ * or manager-supervisors.
  */
-elseif ($user_role === 'supervisor') {
+elseif ($userRole === 'supervisor') {
 
     $where[] = "(
         lr.user_id = ?
-        OR lr.recipient_id = ?
-        OR EXISTS (
-            SELECT 1
-            FROM user_departments ud1
-            JOIN user_departments ud2
-              ON ud1.department_id = ud2.department_id
-            WHERE ud1.user_id = lr.user_id
-              AND ud2.user_id = ?
+        OR (
+            LOWER(TRIM(u.role)) = 'user'
+            AND EXISTS (
+                SELECT 1
+                FROM user_departments ud_employee
+                INNER JOIN user_departments ud_supervisor
+                    ON ud_employee.department_id =
+                       ud_supervisor.department_id
+                WHERE ud_employee.user_id = lr.user_id
+                  AND ud_supervisor.user_id = ?
+            )
         )
     )";
 
-    $params[] = $user_id;
-    $params[] = $user_id;
-    $params[] = $user_id;
-    $types   .= "iii";
+    $params[] = (int) $user_id;
+    $params[] = (int) $user_id;
+    $types .= "ii";
 }
 
 /**
- * ADMIN / HR / EXECUTIVE → SEE ALL
+ * MANAGER-SUPERVISOR → OWN REQUESTS + REGULAR USERS
+ * + SUPERVISORS FROM THEIR DEPARTMENT(S)
  */
-elseif (in_array($user_role, ['admin', 'hr', 'executive'])) {
-    // no base filter
+elseif ($userRole === 'manager-supervisor') {
+
+    $where[] = "(
+        lr.user_id = ?
+        OR (
+            LOWER(TRIM(u.role)) IN ('user', 'supervisor')
+            AND EXISTS (
+                SELECT 1
+                FROM user_departments ud_employee
+                INNER JOIN user_departments ud_manager
+                    ON ud_employee.department_id =
+                       ud_manager.department_id
+                WHERE ud_employee.user_id = lr.user_id
+                  AND ud_manager.user_id = ?
+            )
+        )
+    )";
+
+    $params[] = (int) $user_id;
+    $params[] = (int) $user_id;
+    $types .= "ii";
 }
 
 /**
- * SAFETY FALLBACK
+ * ADMIN / HR / EXECUTIVE → SEE ALL REQUESTS
+ */
+elseif (in_array($userRole, ['admin', 'hr', 'executive'], true)) {
+    // No additional role-based restriction.
+}
+
+/**
+ * SAFETY FALLBACK → OWN REQUESTS ONLY
  */
 else {
-    $where[]  = "lr.user_id = ?";
-    $params[] = $user_id;
-    $types   .= "i";
+
+    $where[] = "lr.user_id = ?";
+    $params[] = (int) $user_id;
+    $types .= "i";
 }
+
 
 /* -----------------------------
    OPTIONAL FILTERS
@@ -118,7 +220,16 @@ else {
 
 // 🔍 Search
 if ($search !== "") {
-    $where[] = "(u.first_name LIKE ? OR u.last_name LIKE ? OR lr.leave_type LIKE ?)";
+    $where[] = "(
+    u.first_name LIKE ?
+    OR u.last_name LIKE ?
+    OR EXISTS (
+        SELECT 1
+        FROM leave_request_dates lrd_search
+        WHERE lrd_search.leave_request_id = lr.id
+          AND lrd_search.leave_type LIKE ?
+    )
+)";
     $types  .= "sss";
     $params[] = "%$search%";
     $params[] = "%$search%";

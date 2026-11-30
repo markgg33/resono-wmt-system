@@ -153,7 +153,6 @@ function makeEndDateTime(
         }
 
         return $end;
-
     } catch (Throwable $e) {
 
         return null;
@@ -167,7 +166,7 @@ function makeEndDateTime(
 |--------------------------------------------------------------------------
 */
 
-function recompute_duration_overnight(
+/*function recompute_duration_overnight(
     mysqli $conn,
     string $table,
     int $id
@@ -207,7 +206,52 @@ function recompute_duration_overnight(
     }
 
     $stmt->close();
+}*/
+
+
+function recompute_duration_overnight(
+    mysqli $conn,
+    string $table,
+    int $id
+): void {
+
+    $sql = "
+        UPDATE {$table}
+        SET total_duration = SEC_TO_TIME(
+            GREATEST(
+                0,
+                TIMESTAMPDIFF(
+                    SECOND,
+                    CONCAT(date, ' ', start_time),
+                    CONCAT(
+                        COALESCE(
+                            NULLIF(end_date, '0000-00-00'),
+                            DATE_ADD(
+                                date,
+                                INTERVAL (end_time < start_time) DAY
+                            )
+                        ),
+                        ' ',
+                        end_time
+                    )
+                )
+            )
+        )
+        WHERE id = ?
+    ";
+
+    $stmt = $conn->prepare($sql);
+    $stmt->bind_param("i", $id);
+
+    if (!$stmt->execute()) {
+        throw new Exception(
+            "Unable to recompute duration: " . $stmt->error
+        );
+    }
+
+    $stmt->close();
 }
+
 
 
 /*
@@ -246,8 +290,8 @@ function recompute_work_date_and_end_date(
 
     $row =
         $stmt
-            ->get_result()
-            ->fetch_assoc();
+        ->get_result()
+        ->fetch_assoc();
 
     $stmt->close();
 
@@ -288,8 +332,8 @@ function recompute_work_date_and_end_date(
 
     $workDate =
         !empty($row['work_date'])
-            ? $row['work_date']
-            : $calendarDate;
+        ? $row['work_date']
+        : $calendarDate;
 
 
     /*
@@ -377,7 +421,7 @@ function recompute_work_date_and_end_date(
 
         throw new Exception(
             "Unable to update work/end date: " .
-            $upd->error
+                $upd->error
         );
     }
 
@@ -465,8 +509,8 @@ function getLog(
 
     $row =
         $stmt
-            ->get_result()
-            ->fetch_assoc();
+        ->get_result()
+        ->fetch_assoc();
 
     $stmt->close();
 
@@ -547,7 +591,7 @@ function getUserTimeline(
 
     while (
         $row =
-            $result->fetch_assoc()
+        $result->fetch_assoc()
     ) {
 
         $start =
@@ -597,8 +641,7 @@ function getUserTimeline(
                 $b['_start_dt']->getTimestamp()
             ) {
 
-                return
-                    ((int)$a['id']) <=>
+                return ((int)$a['id']) <=>
                     ((int)$b['id']);
             }
 
@@ -651,9 +694,9 @@ function findPreviousTask(
 
         if (
             $row['source_table'] ===
-                $targetTable &&
+            $targetTable &&
             (int)$row['id'] ===
-                $targetId
+            $targetId
         ) {
             continue;
         }
@@ -724,9 +767,9 @@ function findNextTask(
 
         if (
             $row['source_table'] ===
-                $targetTable &&
+            $targetTable &&
             (int)$row['id'] ===
-                $targetId
+            $targetId
         ) {
             continue;
         }
@@ -821,7 +864,6 @@ function buildAmendmentPreview(
                 normalizeTime(
                     $parts[1]
                 );
-
         } else {
 
             $newStart =
@@ -850,10 +892,10 @@ function buildAmendmentPreview(
             'old_value' => $target['start_time'],
             'new_value' => $newStart,
             'description' =>
-                getDescription(
-                    $conn,
-                    (int)$target['task_description_id']
-                )
+            getDescription(
+                $conn,
+                (int)$target['task_description_id']
+            )
         ];
 
 
@@ -865,8 +907,8 @@ function buildAmendmentPreview(
 
         $workDate =
             !empty($target['work_date'])
-                ? $target['work_date']
-                : $target['date'];
+            ? $target['work_date']
+            : $target['date'];
 
 
         $timeline =
@@ -906,12 +948,8 @@ function buildAmendmentPreview(
             if (
                 !isEndShift(
                     $conn,
-                    !empty(
-                        $previous['task_description_id']
-                    )
-                        ? (int)$previous[
-                            'task_description_id'
-                        ]
+                    !empty($previous['task_description_id'])
+                        ? (int)$previous['task_description_id']
                         : null
                 )
             ) {
@@ -919,30 +957,28 @@ function buildAmendmentPreview(
                 $preview['related_change'] = [
 
                     'table' =>
-                        $previous['source_table'],
+                    $previous['source_table'],
 
                     'id' =>
-                        (int)$previous['id'],
+                    (int)$previous['id'],
 
                     'field' =>
-                        'end_time',
+                    'end_time',
 
                     'old_value' =>
-                        $previous['end_time'],
+                    $previous['end_time'],
 
                     'new_value' =>
-                        $newStart,
+                    $newStart,
 
                     'description' =>
-                        getDescription(
-                            $conn,
-                            (int)$previous[
-                                'task_description_id'
-                            ]
-                        ),
+                    getDescription(
+                        $conn,
+                        (int)$previous['task_description_id']
+                    ),
 
                     'reason' =>
-                        'Immediate previous task boundary'
+                    'Immediate previous task boundary'
                 ];
             }
         }
@@ -1000,12 +1036,11 @@ function buildAmendmentPreview(
         }
 
 
-    /*
+        /*
     |--------------------------------------------------------------------------
     | END TIME
     |--------------------------------------------------------------------------
     */
-
     } elseif ($field === 'end_time') {
 
         $newEnd =
@@ -1025,27 +1060,25 @@ function buildAmendmentPreview(
         $preview['requested_change'] = [
 
             'table' =>
-                $targetTable,
+            $targetTable,
 
             'id' =>
-                $logId,
+            $logId,
 
             'field' =>
-                'end_time',
+            'end_time',
 
             'old_value' =>
-                $target['end_time'],
+            $target['end_time'],
 
             'new_value' =>
-                $newEnd,
+            $newEnd,
 
             'description' =>
-                getDescription(
-                    $conn,
-                    (int)$target[
-                        'task_description_id'
-                    ]
-                )
+            getDescription(
+                $conn,
+                (int)$target['task_description_id']
+            )
         ];
 
 
@@ -1059,8 +1092,8 @@ function buildAmendmentPreview(
 
         $workDate =
             !empty($target['work_date'])
-                ? $target['work_date']
-                : $target['date'];
+            ? $target['work_date']
+            : $target['date'];
 
 
         $timeline =
@@ -1121,12 +1154,11 @@ function buildAmendmentPreview(
         }
 
 
-    /*
+        /*
     |--------------------------------------------------------------------------
     | DATE AMENDMENT
     |--------------------------------------------------------------------------
     */
-
     } elseif ($field === 'date') {
 
         $parts =
@@ -1155,41 +1187,38 @@ function buildAmendmentPreview(
         $preview['requested_change'] = [
 
             'table' =>
-                $targetTable,
+            $targetTable,
 
             'id' =>
-                $logId,
+            $logId,
 
             'field' =>
-                'date',
+            'date',
 
             'old_value' =>
-                $target['date'],
+            $target['date'],
 
             'new_value' =>
-                $newDate,
+            $newDate,
 
             'old_start' =>
-                $target['start_time'],
+            $target['start_time'],
 
             'new_start' =>
-                $newStart,
+            $newStart,
 
             'old_end' =>
-                $target['end_time'],
+            $target['end_time'],
 
             'new_end' =>
-                $newEnd,
+            $newEnd,
 
             'description' =>
-                getDescription(
-                    $conn,
-                    (int)$target[
-                        'task_description_id'
-                    ]
-                )
+            getDescription(
+                $conn,
+                (int)$target['task_description_id']
+            )
         ];
-
     } else {
 
         throw new Exception(
@@ -1216,7 +1245,8 @@ if (
             'admin',
             'executive',
             'hr',
-            'supervisor'
+            'supervisor',
+            'manager-supervisor'
         ]
     )
 ) {
@@ -1281,8 +1311,8 @@ $stmt->execute();
 
 $amendment =
     $stmt
-        ->get_result()
-        ->fetch_assoc();
+    ->get_result()
+    ->fetch_assoc();
 
 $stmt->close();
 
@@ -1311,7 +1341,7 @@ if (
     echo json_encode([
         'status' => 'error',
         'message' =>
-            'This amendment has already been processed.'
+        'This amendment has already been processed.'
     ]);
 
     exit;
@@ -1325,18 +1355,46 @@ if (
 */
 
 if (
-    $userRole === 'supervisor' &&
+    in_array($userRole, ['supervisor', 'manager-supervisor'], true) &&
     (int)$amendment['user_id'] ===
-        (int)$userId
+    (int)$userId
 ) {
 
     echo json_encode([
         'status' => 'error',
         'message' =>
-            'You cannot approve or reject your own request.'
+        'You cannot approve or reject your own request.'
     ]);
 
     exit;
+}
+
+if (in_array($userRole, ['supervisor', 'manager-supervisor'], true)) {
+    $isRecipient = (int)$amendment['recipient_id'] === (int)$userId;
+    $inDept = false;
+
+    $deptCheck = $conn->prepare("
+        SELECT 1
+        FROM user_departments ud_req
+        JOIN user_departments ud_sup
+          ON ud_req.department_id = ud_sup.department_id
+        WHERE ud_req.user_id = ?
+          AND ud_sup.user_id = ?
+        LIMIT 1
+    ");
+    $requesterId = (int)$amendment['user_id'];
+    $deptCheck->bind_param("ii", $requesterId, $userId);
+    $deptCheck->execute();
+    $inDept = $deptCheck->get_result()->num_rows > 0;
+    $deptCheck->close();
+
+    if (!$isRecipient && !$inDept) {
+        echo json_encode([
+            'status' => 'error',
+            'message' => 'Unauthorized'
+        ]);
+        exit;
+    }
 }
 
 
@@ -1386,7 +1444,7 @@ if ($decision === 'Rejected') {
     echo json_encode([
         'status' => 'success',
         'message' =>
-            'Request rejected.'
+        'Request rejected.'
     ]);
 
     exit;
@@ -1427,7 +1485,7 @@ if (!$targetTable) {
     echo json_encode([
         'status' => 'error',
         'message' =>
-            'Original log not found in either table.'
+        'Original log not found in either table.'
     ]);
 
     exit;
@@ -1447,7 +1505,7 @@ if (!$target) {
     echo json_encode([
         'status' => 'error',
         'message' =>
-            'Unable to retrieve original task log.'
+        'Unable to retrieve original task log.'
     ]);
 
     exit;
@@ -1481,45 +1539,38 @@ if (!$confirmed) {
         echo json_encode([
 
             'status' =>
-                'confirmation_required',
+            'confirmation_required',
 
             'message' =>
-                'Please review the requested amendment before approving.',
+            'Please review the requested amendment before approving.',
 
             'request_id' =>
-                (int)$requestId,
+            (int)$requestId,
 
             'log_id' =>
-                $logId,
+            $logId,
 
             'requested_change' =>
-                $preview[
-                    'requested_change'
-                ],
+            $preview['requested_change'],
 
             'related_change' =>
-                $preview[
-                    'related_change'
-                ],
+            $preview['related_change'],
 
             'warnings' =>
-                $preview[
-                    'warnings'
-                ]
+            $preview['warnings']
 
         ]);
-
     } catch (Throwable $e) {
 
         error_log(
             '[DTR AMENDMENT PREVIEW] ' .
-            $e->getMessage()
+                $e->getMessage()
         );
 
         echo json_encode([
             'status' => 'error',
             'message' =>
-                $e->getMessage()
+            $e->getMessage()
         ]);
     }
 
@@ -1564,8 +1615,8 @@ try {
 
     $amendment =
         $stmt
-            ->get_result()
-            ->fetch_assoc();
+        ->get_result()
+        ->fetch_assoc();
 
     $stmt->close();
 
@@ -1667,7 +1718,6 @@ try {
                 normalizeTime(
                     $parts[1]
                 );
-
         } else {
 
             $newStart =
@@ -1693,7 +1743,7 @@ try {
 
         $effectiveDate =
             $newDate
-                ?: $target['date'];
+            ?: $target['date'];
 
 
         /*
@@ -1704,8 +1754,8 @@ try {
 
         $targetWorkDate =
             !empty($target['work_date'])
-                ? $target['work_date']
-                : $target['date'];
+            ? $target['work_date']
+            : $target['date'];
 
 
         $timeline =
@@ -1788,7 +1838,7 @@ try {
 
             throw new Exception(
                 'Unable to update amended task: ' .
-                $upd->error
+                    $upd->error
             );
         }
 
@@ -1809,9 +1859,7 @@ try {
         $currentDescription =
             getDescription(
                 $conn,
-                (int)$target[
-                    'task_description_id'
-                ]
+                (int)$target['task_description_id']
             );
 
 
@@ -1845,7 +1893,7 @@ try {
 
                 throw new Exception(
                     'Unable to synchronize End Shift: ' .
-                    $upd->error
+                        $upd->error
                 );
             }
 
@@ -1868,22 +1916,14 @@ try {
             $previous &&
             !isEndShift(
                 $conn,
-                !empty(
-                    $previous[
-                        'task_description_id'
-                    ]
-                )
-                    ? (int)$previous[
-                        'task_description_id'
-                    ]
+                !empty($previous['task_description_id'])
+                    ? (int)$previous['task_description_id']
                     : null
             )
         ) {
 
             $previousTable =
-                $previous[
-                    'source_table'
-                ];
+                $previous['source_table'];
 
             $previousId =
                 (int)$previous['id'];
@@ -1895,7 +1935,7 @@ try {
             |--------------------------------------------------------------------------
             */
 
-            $adj =
+            /*$adj =
                 $conn->prepare("
                     UPDATE {$previousTable}
                     SET end_time = ?
@@ -1914,11 +1954,37 @@ try {
 
                 throw new Exception(
                     'Unable to align previous task: ' .
-                    $adj->error
+                        $adj->error
+                );
+            }
+
+            $adj->close();*/
+
+
+            $adj = $conn->prepare("
+    UPDATE {$previousTable}
+    SET
+        end_time = ?,
+        end_date = ?
+    WHERE id = ?
+    LIMIT 1
+");
+
+            $adj->bind_param(
+                "ssi",
+                $newStart,
+                $effectiveDate,
+                $previousId
+            );
+
+            if (!$adj->execute()) {
+                throw new Exception(
+                    'Unable to align previous task: ' . $adj->error
                 );
             }
 
             $adj->close();
+
 
 
             /*
@@ -1927,11 +1993,11 @@ try {
             |--------------------------------------------------------------------------
             */
 
-            recompute_work_date_and_end_date(
+            /*recompute_work_date_and_end_date(
                 $conn,
                 $previousTable,
                 $previousId
-            );
+            );*/
 
             recompute_duration_overnight(
                 $conn,
@@ -1960,7 +2026,7 @@ try {
         );
 
 
-    /*
+        /*
     |--------------------------------------------------------------------------
     | END TIME AMENDMENT
     |--------------------------------------------------------------------------
@@ -1970,7 +2036,6 @@ try {
     | The next task is NEVER automatically modified.
     |--------------------------------------------------------------------------
     */
-
     } elseif ($field === 'end_time') {
 
         $newEnd =
@@ -2006,7 +2071,7 @@ try {
 
             throw new Exception(
                 'Unable to update end time: ' .
-                $upd->error
+                    $upd->error
             );
         }
 
@@ -2032,7 +2097,7 @@ try {
         );
 
 
-    /*
+        /*
     |--------------------------------------------------------------------------
     | DATE AMENDMENT
     |--------------------------------------------------------------------------
@@ -2040,7 +2105,6 @@ try {
     | Only fields contained in the amendment are changed.
     |--------------------------------------------------------------------------
     */
-
     } elseif ($field === 'date') {
 
         $parts =
@@ -2141,7 +2205,7 @@ try {
 
                 throw new Exception(
                     'Unable to update date amendment: ' .
-                    $upd->error
+                        $upd->error
                 );
             }
 
@@ -2166,8 +2230,6 @@ try {
             $targetTable,
             $logId
         );
-
-
     } else {
 
         throw new Exception(
@@ -2204,7 +2266,7 @@ try {
 
         throw new Exception(
             'Unable to approve amendment: ' .
-            $statusStmt->error
+                $statusStmt->error
         );
     }
 
@@ -2240,10 +2302,10 @@ try {
     echo json_encode([
 
         'status' =>
-            'success',
+        'success',
 
         'message' =>
-            'Amendment approved successfully.',
+        'Amendment approved successfully.',
 
         /*
         | 1 means the requested task itself was changed.
@@ -2251,16 +2313,14 @@ try {
         | task boundary was also adjusted.
         */
 
-        'related_count' =>
-            (
-                isset($previous) &&
-                $previous
-            )
-                ? 1
-                : 0
+        'related_count' => (
+            isset($previous) &&
+            $previous
+        )
+            ? 1
+            : 0
 
     ]);
-
 } catch (Throwable $e) {
 
     /*
@@ -2274,20 +2334,20 @@ try {
 
     error_log(
         '[DTR AMENDMENT ERROR] ' .
-        $e->getMessage()
+            $e->getMessage()
     );
 
 
     echo json_encode([
 
         'status' =>
-            'error',
+        'error',
 
         'message' =>
-            'Approval failed. No changes were saved.',
+        'Approval failed. No changes were saved.',
 
         'debug' =>
-            $e->getMessage()
+        $e->getMessage()
 
     ]);
 }

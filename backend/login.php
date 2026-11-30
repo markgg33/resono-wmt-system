@@ -56,7 +56,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             // Mark online , need to set to 0 if ever tab was closed accidentally
             $conn->query("UPDATE users SET is_online = 1 WHERE id = {$user['id']}");
             // Role-based redirect
-            $adminRoles = ['admin', 'executive', 'hr', 'supervisor']; //Removed client to adminRoles (unnecessary)
+            $adminRoles = ['admin', 'executive', 'hr', 'supervisor', 'manager-supervisor']; //Removed client to adminRoles (unnecessary) // ADDED NEW USER PROFILE
             if (in_array($user['role'], $adminRoles, true)) {
                 echo json_encode(['success' => true, 'redirect' => 'dashboards/admin-dashboard.php']);
             } elseif ($user['role'] === 'user') {

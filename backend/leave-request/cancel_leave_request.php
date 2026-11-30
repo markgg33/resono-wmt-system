@@ -53,7 +53,7 @@ try {
 
     $isAdminLike = in_array(
         $userRole,
-        ['admin', 'hr', 'executive', 'supervisor'],
+        ['admin', 'hr', 'executive', 'supervisor', 'manager-supervisor'],
         true
     );
 
@@ -62,15 +62,19 @@ try {
     }
 
     /* ----------------------------------------
-       2. LOCK ONLY ENTRIES THAT DEDUCTED CREDITS
+       2. LOCK ONLY ENTRIES THAT DEDUCTED CREDITS (REVISED stmt SQL)
     ---------------------------------------- */
     $stmt = $conn->prepare("
-        SELECT id, leave_type, availment
-        FROM leave_request_dates
-        WHERE leave_request_id = ?
-          AND status = 'Approved'
-          AND credit_deducted = 1
-        FOR UPDATE
+        SELECT
+    id,
+    leave_type,
+    availment,
+    credit_deducted_amount
+FROM leave_request_dates
+WHERE leave_request_id = ?
+  AND status = 'Approved'
+  AND credit_deducted = 1
+FOR UPDATE
     ");
 
     $stmt->bind_param("i", $requestId);
@@ -97,9 +101,21 @@ try {
 
     foreach ($restoreRows as $row) {
 
+        /*$entryId = (int) $row['id'];
+        $availment = (float) $row['availment'];
+        $column = $columnMap[$row['leave_type']] ?? null;*/
+
         $entryId = (int) $row['id'];
         $availment = (float) $row['availment'];
+        $deductedAmount = (float) ($row['credit_deducted_amount'] ?? 0);
+
         $column = $columnMap[$row['leave_type']] ?? null;
+
+        // Backward compatibility for older records that predate
+        // credit_deducted_amount and have a zero amount recorded.
+        $restoreAmount = $deductedAmount > 0
+            ? $deductedAmount
+            : $availment;
 
         if (!$column) {
             continue;
@@ -112,7 +128,7 @@ try {
             WHERE id = ?
         ");
 
-        $upd->bind_param("di", $availment, $targetUserId);
+        $upd->bind_param("di", $restoreAmount, $targetUserId);
         $upd->execute();
 
         if ($upd->affected_rows !== 1) {
@@ -127,11 +143,12 @@ try {
 
         // Clear the flag so the same credits cannot be restored twice.
         $flagStmt = $conn->prepare("
-            UPDATE leave_request_dates
-            SET credit_deducted = 0
-            WHERE id = ?
-              AND leave_request_id = ?
-              AND credit_deducted = 1
+UPDATE leave_request_dates
+SET credit_deducted = 0,
+    credit_deducted_amount = 0.00
+WHERE id = ?
+  AND leave_request_id = ?
+  AND credit_deducted = 1
         ");
 
         $flagStmt->bind_param("ii", $entryId, $requestId);

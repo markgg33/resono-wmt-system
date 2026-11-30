@@ -113,7 +113,7 @@ document.addEventListener("DOMContentLoaded", () => {
     "schedulerCallTimeSelect",
     "Call Time",
   );
-  
+
   // Populate call time select with formatted options
   populateCallTimeSelect();
 });
@@ -121,12 +121,12 @@ document.addEventListener("DOMContentLoaded", () => {
 function populateCallTimeSelect() {
   const select = document.getElementById("callTimeSelect");
   if (!select) return;
-  
+
   // Clear existing options except the first placeholder
   while (select.options.length > 1) {
     select.remove(1);
   }
-  
+
   // Add all predefined options with proper formatting
   CALL_TIME_OPTIONS.forEach((opt) => {
     const option = document.createElement("option");
@@ -365,19 +365,19 @@ function ensureCallTimeOptionExists(select, value) {
 
 function formatCallTimeLabel(value) {
   if (!value) return "--";
-  
+
   const normalized = normalizeCallTime(value);
   if (!normalized) return value;
-  
+
   const parts = normalized.split(":");
   let hh = parseInt(parts[0], 10);
   const mm = parts[1];
-  
+
   if (isNaN(hh)) return value;
-  
+
   let h = hh % 12;
   if (h === 0) h = 12;
-  
+
   const ampm = hh >= 12 ? "PM" : "AM";
   return `${h}:${mm} ${ampm}`;
 }
@@ -405,19 +405,19 @@ async function checkCallTimeLock() {
   const callTimeSelect = document.getElementById("callTimeSelect");
   const slideHandle = document.getElementById("slideButtonHandle");
 
-  // ✅ Always ensure we have a server reference first (PH date correctness)
+  if (!callTimeSelect || !slideHandle) return;
+
   if (!serverTimeReference) {
     await getServerTime();
   }
 
   const today = getLocalDateString();
-  const yesterday = getPHDateStringOffset(-1);
 
   try {
-    // ✅ Look at yesterday + today so midnight-crossing tasks are included
     const res = await fetch(
-      `../backend/get_user_task_logs_combined.php?start_date=${yesterday}&end_date=${today}&overlap=1`,
+      "../backend/get_user_task_logs_combined.php?open_only=1",
     );
+
     const data = await res.json();
 
     if (data.status !== "success") {
@@ -426,65 +426,39 @@ async function checkCallTimeLock() {
     }
 
     const logs = Array.isArray(data.logs) ? data.logs : [];
-
-    // ✅ Find open tasks, but ignore a carry-over OPEN "End Shift" when it's already a NEW calendar day.
-    const reversed = [...logs].reverse();
-    //let openLog = reversed.find((l) => !l.end_time);
-    let openLog = reversed.find((l) => {
-      if (l.end_time) return false;
-      const desc = String(l.task_description || "").toLowerCase();
-      return !desc.includes("end shift"); // never treat end shift as open driver
-    });
+    const openLog = logs.length ? logs[logs.length - 1] : null;
 
     if (openLog) {
       const openWorkDate = openLog.work_date || openLog.date || today;
-      const desc = String(openLog.task_description || "").toLowerCase();
-      const isEndShiftOpen = desc.includes("end shift");
 
-      // ✅ If it's a NEW day and the only open task is "End Shift",
-      // treat it as NOT open (so the new day can start normally).
-      if (isEndShiftOpen && openWorkDate !== today) {
-        openLog = null;
-      }
-    }
-
-    if (openLog) {
-      // 🔒 If there is an open task, we LOCK call time using that log
-      lockedCallTime = openLog.call_time || lockedCallTime || "";
-      // For checking open tasks for midnight crossing
+      lockedCallTime = openLog.call_time || null;
       openTaskIdFromLock = openLog.id;
-      openTaskDateFromLock = openLog.work_date || openLog.date || today;
+      openTaskDateFromLock = openWorkDate;
 
       if (lockedCallTime) {
-        ensureCallTimeOptionExists(callTimeSelect, lockedCallTime);
-        callTimeSelect.value = lockedCallTime;
+        const normalizedCallTime = normalizeCallTime(lockedCallTime);
+
+        if (normalizedCallTime) {
+          ensureCallTimeOptionExists(callTimeSelect, normalizedCallTime);
+          callTimeSelect.value = normalizedCallTime;
+        }
       }
 
       callTimeSelect.disabled = true;
       slideHandle.classList.remove("disabled");
 
-      // ✅ IMPORTANT: show the date where the open task lives (often yesterday)
-      const openDate = openLog.work_date || openLog.date || today;
-      await loadExistingLogs(openDate, openDate);
-
       return;
     }
 
+    // No unfinished task found.
     openTaskIdFromLock = null;
     openTaskDateFromLock = null;
-
-    // 🆕 New day + no open task + no today logs → unlock (normal behavior // WORKING BEHAVIOR)
-    //lockedCallTime = null;
-    //callTimeSelect.disabled = false;
-    //callTimeSelect.value = "";
-    //slideHandle.classList.add("disabled");
-
     lockedCallTime = null;
-    callTimeSelect.value = "";
-    callTimeSelect.disabled = true; // ✅ default disabled
-    slideHandle.classList.remove("disabled");
 
-    await loadExistingLogs(today, today);
+    callTimeSelect.value = "";
+    callTimeSelect.disabled = true;
+
+    slideHandle.classList.remove("disabled");
   } catch (err) {
     console.error("Failed to check call time lock:", err);
   }
@@ -1055,6 +1029,7 @@ async function startTask() {
   tableBody.appendChild(newRow);
 
   let newRowId = null;
+  let closedWorkDate = null;
 
   // ✅ Determine the active shift work_date (if we are continuing a midnight-crossing shift)
   const activeShiftWorkDate =
@@ -1141,6 +1116,8 @@ async function startTask() {
 
     newRowId = insertResp.inserted_id;
 
+    closedWorkDate = insertResp.closed_task_work_date || null;
+
     // 🔒 LOCK CALL TIME FOR THE DAY AFTER FIRST TAG (WORKING)
     /*lockedCallTime = callTime;
     callTimeSelect.disabled = true;*/
@@ -1207,17 +1184,14 @@ async function startTask() {
         prevOpenWorkDate && prevOpenWorkDate < dbDate ? prevOpenWorkDate : dbDate;
       const reloadEnd = dbDate;*/
 
-  const baseWorkDate = prevOpenWorkDate || openTaskDateFromLock || dbDate;
+  // Reload using automatic work_date detection from PHP.
+  await loadExistingLogs();
 
-  const reloadStart =
-    isEndShiftSelected && baseWorkDate < dbDate ? baseWorkDate : dbDate;
+  if (!isEndShiftSelected) {
+    callTimeSelect.disabled = true;
+  }
 
-  const reloadEnd = dbDate;
-
-  loadExistingLogs(reloadStart, reloadEnd).then(() => {
-    if (!isEndShiftSelected) callTimeSelect.disabled = true;
-    AlertService.success("✅ Task successfully tagged and logs refreshed!");
-  });
+  AlertService.success("✅ Task successfully tagged and logs refreshed!");
 
   taskSelect.value = "";
 }
@@ -1229,30 +1203,59 @@ async function loadExistingLogs(startDate = null, endDate = null) {
 
     let url = "../backend/get_user_task_logs_combined.php";
 
-    // Default: show today's logs if no range selected
-    if (!startDate && !endDate) {
-      const today = getLocalDateString();
-      startDate = today;
-      endDate = today;
-    }
+    // Only send dates when the user manually applies a date filter.
+    if (startDate && endDate) {
+      const params = new URLSearchParams({
+        start_date: startDate,
+        end_date: endDate,
+      });
 
-    url += `?start_date=${startDate}&end_date=${endDate}`;
+      url += `?${params.toString()}`;
+    }
 
     const res = await fetch(url);
     const data = await res.json();
 
+    // ============================================
+    // AUTOMATIC CURRENT WORK DATE FILTER
+    // ============================================
+
+    if (!startDate && !endDate && data.status === "success") {
+      const currentWorkDate = data.current_work_date;
+
+      if (currentWorkDate && Array.isArray(data.logs)) {
+        data.logs = data.logs.filter((log) => {
+          const logWorkDate = log.work_date || log.date;
+
+          return logWorkDate === currentWorkDate;
+        });
+      }
+    }
+
     const tbody = document.querySelector("#wmtLogTable tbody");
+
     tbody.innerHTML = "";
 
-    // 🏷️ Update Date Label
+    // Reset the previous row reference before rebuilding the table.
+    lastTaskRow = null;
+
+    // Update the date label using the actual work_date returned by PHP.
     const dateLabel = document.getElementById("currentDayLabel");
+
     if (dateLabel) {
-      const displayStart = formatDateForDisplay(startDate);
-      const displayEnd = formatDateForDisplay(endDate);
-      dateLabel.textContent =
-        startDate === endDate
-          ? `Logs for ${displayStart}`
-          : `Logs from ${displayStart} to ${displayEnd}`;
+      if (startDate && endDate) {
+        const displayStart = formatDateForDisplay(startDate);
+        const displayEnd = formatDateForDisplay(endDate);
+
+        dateLabel.textContent =
+          startDate === endDate
+            ? `Logs for ${displayStart}`
+            : `Logs from ${displayStart} to ${displayEnd}`;
+      } else if (data.current_work_date) {
+        dateLabel.textContent = `Logs for ${formatDateForDisplay(data.current_work_date)}`;
+      } else {
+        dateLabel.textContent = "Current Work Date";
+      }
     }
 
     // ❌ Handle error
@@ -1405,17 +1408,20 @@ async function loadExistingLogs(startDate = null, endDate = null) {
           const isIncomplete = !log.end_time;
 
           // ✅ If this row is the exact open task found by checkCallTimeLock, treat it as active
-          const isLockedOpenTask =
-            openTaskIdFromLock && String(log.id) === String(openTaskIdFromLock);
+          const isEndShiftRow = String(log.task_description || "")
+            .toLowerCase()
+            .includes("end shift");
 
-          // ✅ Old behavior still works for “today’s last open row”
-          const isDefaultActiveToday = isToday && isLast && isIncomplete;
-
-          if ((isLockedOpenTask && isIncomplete) || isDefaultActiveToday) {
+          if (isIncomplete && !isEndShiftRow) {
+            // Display every unfinished task as open.
             row.classList.add("active-task");
-            lastTaskRow = row;
+
             endTimeCell.textContent = "--";
             durationCell.textContent = "--";
+
+            // Keep the latest open task as the reference
+            // for the existing task-switching behavior.
+            lastTaskRow = row;
           } else {
             endTimeCell.textContent = log.end_time
               ? formatToHHMM(log.end_time)
@@ -1530,28 +1536,28 @@ function resetTaskLogs() {
 document.addEventListener("DOMContentLoaded", async () => {
   loadUserWorkModes();
 
-  // ensures server time exists and checks open tasks
+  // Get server PH time and restore any unfinished task.
   await checkCallTimeLock();
 
-  // ✅ Determine ACTIVE shift date (work_date)
   const today = getLocalDateString();
   const yesterday = getPHDateStringOffset(-1);
 
-  // ✅ always attempt yesterday too (covers midnight-crossing shifts)
+  // Keep the existing scheduler synchronization behavior.
   await refreshCallTimeFromSchedulerAndSync(yesterday);
 
   const activeWorkDate = openTaskDateFromLock || today;
-  // ✅ Pull scheduler truth ALWAYS and sync backend if changed
+
   await refreshCallTimeFromSchedulerAndSync(activeWorkDate);
 
-  // Apply default ONLY if unlocked and empty (rare now, but keep safe)
   const callTimeSelect = document.getElementById("callTimeSelect");
+
   if (!lockedCallTime && !callTimeSelect.disabled && !callTimeSelect.value) {
     applyDefaultCallTimeIfAllowed();
   }
 
-  // reload logs (optional, but helps reflect corrected call_time display logic)
-  await loadExistingLogs(activeWorkDate, today);
+  // IMPORTANT:
+  // No explicit dates. PHP determines the current work_date.
+  await loadExistingLogs();
 });
 
 /*async function applyScheduledCallTimeForTodayIfAllowed() {

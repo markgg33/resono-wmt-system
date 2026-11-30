@@ -77,6 +77,7 @@ if (!$requestId) {
 // LOAD REQUEST
 // =====================================================
 
+
 $stmt = $conn->prepare("
     SELECT
         ot.id,
@@ -84,10 +85,13 @@ $stmt = $conn->prepare("
         ot.requested_by,
         ot.recipient_id,
         ot.status,
-
+        employee.role AS employee_role,
         recipient.role AS recipient_role
 
     FROM ot_requests ot
+
+    INNER JOIN users employee
+        ON employee.id = ot.user_id
 
     LEFT JOIN users recipient
         ON recipient.id = ot.recipient_id
@@ -96,6 +100,7 @@ $stmt = $conn->prepare("
 
     LIMIT 1
 ");
+
 
 $stmt->bind_param(
     "i",
@@ -148,6 +153,12 @@ $recipientId =
     (int)$request['recipient_id'];
 
 
+$employeeRole = strtolower(
+    trim($request['employee_role'] ?? '')
+);
+
+
+
 // =====================================================
 // HIGHER ROLES
 // =====================================================
@@ -155,145 +166,65 @@ $recipientId =
 $higherRoles = [
     'admin',
     'hr',
-    'executive'
+    'executive',
+    'manager-supervisor'
 ];
+
 
 $canReject = false;
 
-
 // =====================================================
-// HIGHER ROLE
-//
-// Admin / HR / Executive can reject ANY pending
-// overtime request.
-//
-// Recipient assignment does NOT restrict higher roles.
-//
-// This means:
-//     Admin     → can reject any pending OT
-//     HR        → can reject any pending OT
-//     Executive → can reject any pending OT
-//
-// This also includes their own OT request.
+// ADMIN / HR / EXECUTIVE
+// Can reject any pending OT request.
 // =====================================================
 
-if (
-    in_array(
-        $currentUserRole,
-        $higherRoles,
-        true
-    )
-) {
+if (in_array($currentUserRole, $higherRoles, true)) {
 
     $canReject = true;
 }
 
+// =====================================================
+// MANAGER-SUPERVISOR
+// Must be the designated recipient.
+// Cannot reject own OT or a request personally filed.
+// =====================================================
+
+elseif ($currentUserRole === 'manager-supervisor') {
+
+    $canReject = (
+        $employeeId !== $currentUserId &&
+        $requesterId !== $currentUserId &&
+        $recipientId === $currentUserId
+    );
+}
 
 // =====================================================
 // SUPERVISOR
-//
-// Supervisor rules:
-//
-// 1. Cannot reject their own OT request.
-//
-// 2. If the request is assigned to Admin / HR /
-//    Executive, the supervisor cannot reject it.
-//
-// 3. Supervisor can only reject requests where
-//    the designated recipient is the supervisor.
-//
-// 4. Department fallback is retained only for
-//    legacy requests whose recipient is a supervisor.
-//
+// Can reject regular users' requests only when
+// sharing a department with the employee.
+// Cannot reject own OT or requests personally filed.
 // =====================================================
 
-elseif (
-    $currentUserRole ===
-    'supervisor'
-) {
-
-    // ---------------------------------------------
-    // NEVER reject own request
-    // ---------------------------------------------
+elseif ($currentUserRole === 'supervisor') {
 
     if (
-        $employeeId ===
-        $currentUserId
+        $employeeRole === 'user' &&
+        $employeeId !== $currentUserId &&
+        $requesterId !== $currentUserId
     ) {
 
-        $canReject = false;
-    }
-
-    // ---------------------------------------------
-    // Explicitly assigned to this supervisor
-    // ---------------------------------------------
-
-    // =====================================================
-    // SUPERVISOR
-    // =====================================================
-    //
-    // Supervisor rules:
-    //
-    // 1. Cannot reject their own OT.
-    //
-    // 2. Cannot reject an OT request that they
-    //    personally created for another employee.
-    //
-    // 3. Another supervisor MAY reject the request
-    //    if that supervisor is otherwise authorized.
-    //
-    // 4. Authorization is based on shared department.
-    //
-    // =====================================================
-
-    elseif (
-        $currentUserRole === 'supervisor'
-    ) {
-
-        // ---------------------------------------------
-        // 1. NEVER reject own OT
-        // ---------------------------------------------
-
-        if (
-            $employeeId === $currentUserId
-        ) {
-
-            $canReject = false;
-        }
-
-        // ---------------------------------------------
-        // 2. NEVER reject an OT YOU personally filed
-        //    for another employee
-        // ---------------------------------------------
-
-        elseif (
-            $requesterId === $currentUserId
-        ) {
-
-            $canReject = false;
-        }
-
-        // ---------------------------------------------
-        // 3. Another supervisor may reject
-        //    if they share a department with
-        //    the employee.
-        // ---------------------------------------------
-
-        else {
-
-            $deptStmt = $conn->prepare("
+        $deptStmt = $conn->prepare("
             SELECT 1
             FROM user_departments supervisor_dept
-
             INNER JOIN user_departments employee_dept
                 ON employee_dept.department_id =
                    supervisor_dept.department_id
-
             WHERE supervisor_dept.user_id = ?
               AND employee_dept.user_id = ?
-
             LIMIT 1
         ");
+
+        if ($deptStmt) {
 
             $deptStmt->bind_param(
                 "ii",
@@ -302,19 +233,24 @@ elseif (
             );
 
             $deptStmt->execute();
-
             $deptStmt->store_result();
 
-            $canReject =
-                $deptStmt->num_rows > 0;
+            $canReject = ($deptStmt->num_rows > 0);
 
             $deptStmt->close();
         }
-    } else {
-
-        $canReject = false;
     }
 }
+
+// =====================================================
+// ALL OTHER ROLES
+// =====================================================
+
+else {
+
+    $canReject = false;
+}
+
 if (!$canReject) {
 
     echo json_encode([

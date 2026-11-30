@@ -100,7 +100,7 @@ try {
         true
     );
 
-    if ($userRole === 'supervisor') {
+    if (in_array($userRole, ['supervisor', 'manager-supervisor'], true)) {
 
         $targetUserId = (int) $req['user_id'];
 

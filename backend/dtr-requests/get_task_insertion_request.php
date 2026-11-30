@@ -66,30 +66,32 @@ if (!empty($search)) {
         $types .= "s";
     }
 }
-    
+
 
 // ========================================
 // 5️⃣ ROLE-BASED VISIBILITY
 // ========================================
 if (in_array($role, ['admin', 'executive', 'hr'])) {
     // Full access (no extra filter)
-} elseif ($role === 'supervisor') {
-    // Supervisors see their own + department
+
+} elseif (in_array($role, ['supervisor', 'manager-supervisor'], true)) {
+
     $where[] = "(
-        tir.user_id = ? 
-        OR u.id IN (
-            SELECT ud2.user_id
-            FROM user_departments ud2
-            WHERE ud2.department_id IN (
-                SELECT department_id
-                FROM user_departments
-                WHERE user_id = ?
-            )
+        tir.user_id = ?
+        OR EXISTS (
+            SELECT 1
+            FROM user_departments requester_dept
+            INNER JOIN user_departments viewer_dept
+                ON viewer_dept.department_id =
+                   requester_dept.department_id
+            WHERE requester_dept.user_id = tir.user_id
+              AND viewer_dept.user_id = ?
         )
     )";
+
+    $params[] = $user_id;    
     $params[] = $user_id;
-    $params[] = $user_id;
-    $types .= "ii";
+    $types .= 'ii';
 } else {
     // Regular users see only their own requests
     $where[] = "tir.user_id = ?";

@@ -55,6 +55,7 @@
                                 <option value="user">Employee</option>
                                 <option value="client">Client</option>
                                 <option value="supervisor">Supervisor</option>
+                                <option value="manager-supervisor">Manager/Supervisor</option>
                             </select>
                         </div>
 

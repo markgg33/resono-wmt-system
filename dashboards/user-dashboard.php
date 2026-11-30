@@ -276,7 +276,7 @@ $loggedInUserRole = $_SESSION['role'];
 
                     <!-- Task Log Table -->
                     <div class="table-responsive">
-                        <table class="table table-striped text-center" id="wmtLogTable">
+                        <table class="table table-bordered text-center" id="wmtLogTable">
                             <thead class="table">
                                 <tr>
                                     <th>Date</th>

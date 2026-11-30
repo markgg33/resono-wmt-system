@@ -145,7 +145,8 @@ if ($targetUserId === 0) {
             $requesterRole,
             $higherRoles,
             true
-        )
+        ) ||
+        $requesterRole === 'manager-supervisor'
     ) {
 
         // ---------------------------------------------
@@ -392,7 +393,8 @@ elseif (
         $requesterRole,
         $higherRoles,
         true
-    )
+    ) ||
+    $requesterRole === 'manager-supervisor'
 ) {
 
     // Higher roles can select any active user.
@@ -470,38 +472,197 @@ if (!$allowedTarget) {
     exit;
 }
 
-
 // =====================================================
 // RECIPIENT RULE
 //
-// FOR MYSELF
-//     → Preserve existing recipient workflow.
+// REGULAR USER REQUESTING FOR SELF:
+//     Supervisor + Admin + HR + Executive
 //
-// FOR ANOTHER EMPLOYEE
-//     → Admin
-//     → HR
-//     → Executive
+// SUPERVISOR REQUESTING FOR SELF:
+//     Admin + HR + Executive + Manager-Supervisor
 //
-// Supervisor creating for another employee:
-//     → Supervisor is NEVER a recipient.
+// MANAGER-SUPERVISOR REQUESTING FOR SELF:
+//     Admin + HR + Executive
 //
+// OTHER AUTHORIZED ROLES REQUESTING FOR SELF:
+//     Preserve existing behavior.
+//
+// REQUEST FOR ANOTHER EMPLOYEE:
+//     Supervisor requester:
+//         Admin + HR + Executive + Manager-Supervisor
+//
+//     Other authorized requesters:
+//         Admin + HR + Executive
+//
+// Supervisor-to-supervisor approval is removed.
 // =====================================================
 
 $recipients = [];
 
+$isSupervisorRequester =
+    $requesterRole === 'supervisor';
+
+$isManagerSupervisorRequester =
+    $requesterRole === 'manager-supervisor';
+
 
 // =====================================================
 // FOR ANOTHER EMPLOYEE
 // =====================================================
-//
-// Regardless of the target employee's role,
-// requests created for another employee can only
-// be sent to Admin / HR / Executive.
-//
-// =====================================================
 
 if ($requestFor === 'other') {
 
+    if ($isSupervisorRequester) {
+
+        // Supervisor cannot send an OT request
+        // to another supervisor.
+        $recipientStmt = $conn->prepare("
+            SELECT
+                id,
+                first_name,
+                middle_name,
+                last_name,
+                role
+            FROM users
+            WHERE role IN (
+                'admin',
+                'hr',
+                'executive',
+                'manager-supervisor'
+            )
+            AND status = 'active'
+            ORDER BY
+                last_name,
+                first_name
+        ");
+    } else {
+
+        // Preserve the existing recipient workflow
+        // for all other authorized requesters.
+        $recipientStmt = $conn->prepare("
+            SELECT
+                id,
+                first_name,
+                middle_name,
+                last_name,
+                role
+            FROM users
+            WHERE role IN (
+                'admin',
+                'hr',
+                'executive',
+                'manager-supervisor'
+            )
+            AND status = 'active'
+            ORDER BY
+                last_name,
+                first_name
+        ");
+    }
+}
+
+
+// =====================================================
+// FOR MYSELF: REGULAR USER
+// =====================================================
+
+elseif ($targetRole === 'user') {
+
+    // Preserve the existing regular-user workflow.
+    $recipientStmt = $conn->prepare("
+        SELECT
+            id,
+            first_name,
+            middle_name,
+            last_name,
+            role
+        FROM users
+        WHERE role IN (
+            'admin',
+            'hr',
+            'executive',
+            'supervisor',
+            'manager-supervisor'
+        )
+        AND status = 'active'
+        ORDER BY
+            last_name,
+            first_name
+    ");
+}
+
+
+// =====================================================
+// FOR MYSELF: SUPERVISOR
+// =====================================================
+
+elseif ($targetRole === 'supervisor') {
+
+    if (
+        $isSupervisorRequester &&
+        $effectiveTargetId === $requesterId
+    ) {
+
+        // Supervisor's OT request must NOT be sent
+        // to another supervisor.
+        //
+        // Manager-Supervisor is the replacement
+        // approval option.
+        $recipientStmt = $conn->prepare("
+            SELECT
+                id,
+                first_name,
+                middle_name,
+                last_name,
+                role
+            FROM users
+            WHERE role IN (
+                'admin',
+                'hr',
+                'executive',
+                'manager-supervisor'
+            )
+            AND status = 'active'
+            ORDER BY
+                last_name,
+                first_name
+        ");
+    } else {
+
+        // Preserve existing behavior for an authorized
+        // higher-role requester targeting a supervisor.
+        $recipientStmt = $conn->prepare("
+            SELECT
+                id,
+                first_name,
+                middle_name,
+                last_name,
+                role
+            FROM users
+            WHERE role IN (
+                'admin',
+                'hr',
+                'executive'
+            )
+            AND status = 'active'
+            ORDER BY
+                last_name,
+                first_name
+        ");
+    }
+}
+
+
+// =====================================================
+// FOR MYSELF: MANAGER-SUPERVISOR
+// =====================================================
+
+elseif ($targetRole === 'manager-supervisor') {
+
+    // Manager-Supervisor requesting for self:
+    // Admin + HR + Executive.
+    //
+    // No supervisor-to-supervisor approval.
     $recipientStmt = $conn->prepare("
         SELECT
             id,
@@ -524,21 +685,18 @@ if ($requestFor === 'other') {
 
 
 // =====================================================
-// FOR MYSELF
-// =====================================================
-//
-// Preserve the existing workflow.
-//
-// Regular user
-//     → Supervisor + Admin + HR + Executive
-//
-// Supervisor / Higher role
-//     → Admin + HR + Executive
-//
+// FOR MYSELF: ADMIN / HR / EXECUTIVE
 // =====================================================
 
-elseif ($targetRole === 'user') {
+elseif (
+    in_array(
+        $targetRole,
+        $higherRoles,
+        true
+    )
+) {
 
+    // Preserve the existing higher-role workflow.
     $recipientStmt = $conn->prepare("
         SELECT
             id,
@@ -550,92 +708,13 @@ elseif ($targetRole === 'user') {
         WHERE role IN (
             'admin',
             'hr',
-            'executive',
-            'supervisor'
+            'executive'
         )
         AND status = 'active'
         ORDER BY
             last_name,
             first_name
     ");
-} elseif (
-    $targetRole === 'supervisor' ||
-    in_array(
-        $targetRole,
-        $higherRoles,
-        true
-    )
-) {
-
-    // ---------------------------------------------
-    // SUPERVISOR / HIGHER ROLE REQUESTING FOR SELF
-    //
-    // Supervisor:
-    //   → Other Supervisors (Removed in SQL)
-    //   → Admin
-    //   → HR
-    //   → Executive
-    //
-    // The requesting supervisor themselves MUST NOT
-    // appear as a recipient.
-    //
-    // Higher roles:
-    //   → Admin
-    //   → HR
-    //   → Executive
-    // ---------------------------------------------
-
-    if (
-        $requesterRole === 'supervisor' &&
-        $effectiveTargetId === $requesterId
-    ) {
-
-        $recipientStmt = $conn->prepare("
-            SELECT
-                id,
-                first_name,
-                middle_name,
-                last_name,
-                role
-            FROM users
-            WHERE role IN (
-                'admin',
-                'hr',
-                'executive'
-            )
-            AND status = 'active'
-            AND id <> ?
-            ORDER BY
-                last_name,
-                first_name
-        ");
-
-        $recipientStmt->bind_param(
-            "i",
-            $requesterId
-        );
-    } else {
-
-        // Higher-role employee requesting for self.
-        $recipientStmt = $conn->prepare("
-            SELECT
-                id,
-                first_name,
-                middle_name,
-                last_name,
-                role
-            FROM users
-            WHERE role IN (
-                'admin',
-                'hr',
-                'executive'
-            )
-            AND status = 'active'
-            ORDER BY
-                last_name,
-                first_name
-        ");
-    }
 } else {
 
     echo json_encode([
@@ -644,19 +723,20 @@ elseif ($targetRole === 'user') {
         'Unable to determine the employee role.'
     ]);
 
+    $conn->close();
     exit;
 }
 
 
+// =====================================================
+// EXECUTE RECIPIENT QUERY
+// =====================================================
+
 $recipientStmt->execute();
 
-$recipientResult =
-    $recipientStmt->get_result();
+$recipientResult = $recipientStmt->get_result();
 
-while (
-    $row =
-    $recipientResult->fetch_assoc()
-) {
+while ($row = $recipientResult->fetch_assoc()) {
 
     $name = trim(
         implode(
@@ -674,12 +754,9 @@ while (
     }
 
     $recipients[] = [
-        'id' =>
-        (int)$row['id'],
-        'name' =>
-        $name,
-        'role' =>
-        strtolower($row['role'])
+        'id' => (int)$row['id'],
+        'name' => $name,
+        'role' => strtolower($row['role'])
     ];
 }
 
@@ -691,29 +768,21 @@ $recipientStmt->close();
 // =====================================================
 
 echo json_encode([
-    'status' =>
-    'success',
+    'status' => 'success',
 
-    'requester_id' =>
-    $requesterId,
+    'requester_id' => $requesterId,
 
-    'requester_role' =>
-    $requesterRole,
+    'requester_role' => $requesterRole,
 
-    'request_for' =>
-    $requestFor,
+    'request_for' => $requestFor,
 
-    'target_user_id' =>
-    $effectiveTargetId,
+    'target_user_id' => $effectiveTargetId,
 
-    'target_role' =>
-    $targetRole,
+    'target_role' => $targetRole,
 
-    'targets' =>
-    $targets,
+    'targets' => $targets,
 
-    'recipients' =>
-    $recipients
+    'recipients' => $recipients
 ]);
 
 $conn->close();

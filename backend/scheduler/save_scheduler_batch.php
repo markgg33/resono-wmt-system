@@ -189,7 +189,7 @@ if (!isset($_SESSION['user_id'], $_SESSION['role'])) {
 $role = $_SESSION['role'];
 $updated_by = (int)$_SESSION['user_id'];
 
-$allowedRoles = ['admin', 'hr', 'executive', 'supervisor'];
+$allowedRoles = ['admin', 'hr', 'executive', 'supervisor', 'manager-supervisor'];
 if (!in_array($role, $allowedRoles, true)) {
     echo json_encode(["success" => false, "message" => "Access denied."]);
     exit;
@@ -235,10 +235,10 @@ function is_valid_time_or_null($t)
 }
 
 // ✅ Standardize schedule codes on the backend
-$validCodes = ['W', 'OFF', 'SH', 'RH', 'ABSENT', 'CB', 'SBL', 'LWOP', 'SPND'];
+$validCodes = ['W', 'OFF', 'SH', 'RH', 'CBRH', 'CBSH', 'ABSENT', 'CB', 'SBL', 'LWOP', 'SPND'];
 
-// ✅ Allow call_time for these codes only
-$codesWithCallTime = ['W', 'SH', 'RH', 'CB'];
+// ✅ Allow call_time for these codes only (removed RH and SH since they don't require call_time)
+$codesWithCallTime = ['W', 'CBRH', 'CBSH', 'CB', 'SH', 'RH'];
 
 $conn->begin_transaction();
 
@@ -321,7 +321,7 @@ try {
             }
 
             // ✅ Allow call_time only for W/SH/RH/CB, else force NULL
-            if (!in_array($code, $codesWithCallTime, true)) {
+            /*if (!in_array($code, $codesWithCallTime, true)) {
                 $call_time = null;
             } else {
                 if (!is_valid_time_or_null($call_time)) {
@@ -331,6 +331,37 @@ try {
 
                 // require call_time for these codes
                 if ($call_time === null) {
+                    throw new Exception("Call time is required for $code.");
+                }
+            }*/
+
+            // --------------------------------------------
+            // CALL TIME VALIDATION
+            // --------------------------------------------
+
+            // Only these codes can store call_time.
+            if (!in_array($code, $codesWithCallTime, true)) {
+
+                $call_time = null;
+            } else {
+
+                // Validate format when a value is provided.
+                if (!is_valid_time_or_null($call_time)) {
+                    throw new Exception("Invalid call_time format. Use HH:MM:SS.");
+                }
+
+                if ($call_time === "") {
+                    $call_time = null;
+                }
+
+                // RH and SH are OPTIONAL.
+                // Other attendance-related schedules require call_time.
+                $requiredCallTimeCodes = ['W', 'CB', 'CBRH', 'CBSH'];
+
+                if (
+                    in_array($code, $requiredCallTimeCodes, true) &&
+                    $call_time === null
+                ) {
                     throw new Exception("Call time is required for $code.");
                 }
             }
@@ -363,16 +394,16 @@ try {
     // When RH is tagged on a date with an approved leave,
     // restore the credits IF user is below maximum cap
     // --------------------------------------------
-    
+
     $credits_restored = 0;
-    
+
     // ✅ Only process RH changes (not deletes)
-    $rhChanges = array_filter($changes, function($c) {
+    $rhChanges = array_filter($changes, function ($c) {
         return strtoupper(trim($c['schedule_code'] ?? '')) === 'RH';
     });
-    
+
     if (count($rhChanges) > 0) {
-        
+
         // Column mapping for leave types
         $columnMap = [
             'Vacation Leave'      => 'vacation_leave',
@@ -380,11 +411,11 @@ try {
             'Emergency Leave'     => 'emergency_leave',
             'Compassionate Leave' => 'compassionate_leave'
         ];
-        
+
         foreach ($rhChanges as $rhChange) {
             $user_id = (int)$rhChange['user_id'];
             $work_date = $rhChange['work_date'];
-            
+
             // Find approved leaves for this user and date
             $leaveCheckSql = "
                 SELECT 
@@ -399,50 +430,50 @@ try {
                   AND lr.status = 'Approved'
                   AND lr.leave_payment_status = 'Paid'
             ";
-            
+
             $leaveCheckStmt = $conn->prepare($leaveCheckSql);
             if (!$leaveCheckStmt) {
                 throw new Exception("Prepare leave check failed: " . $conn->error);
             }
-            
+
             $leaveCheckStmt->bind_param("is", $user_id, $work_date);
             $leaveCheckStmt->execute();
             $leaveResult = $leaveCheckStmt->get_result();
-            
+
             while ($leaveRow = $leaveResult->fetch_assoc()) {
-                
+
                 $leaveType = $leaveRow['leave_type'];
                 $availment = (float)$leaveRow['availment'];
-                
+
                 // Map leave type to DB column
                 $field = $columnMap[$leaveType] ?? null;
                 if (!$field) {
                     continue; // Unknown leave type, skip
                 }
-                
+
                 // ✅ RESTORE CREDIT (no cap check - restore what was deducted)
                 // If credit becomes negative after deduction, this brings it back
                 // User table allows DECIMAL(5,2) so negative values are possible
                 $restoreSql = "UPDATE users SET $field = $field + ? WHERE id = ?";
                 $restoreStmt = $conn->prepare($restoreSql);
-                
+
                 if (!$restoreStmt) {
                     throw new Exception("Prepare restore credit failed: " . $conn->error);
                 }
-                
+
                 $restoreStmt->bind_param("di", $availment, $user_id);
-                
+
                 if (!$restoreStmt->execute()) {
                     throw new Exception("Restore credit failed: " . $restoreStmt->error);
                 }
-                
+
                 if ($restoreStmt->affected_rows > 0) {
                     $credits_restored++;
                 }
-                
+
                 $restoreStmt->close();
             }
-            
+
             $leaveCheckStmt->close();
         }
     }

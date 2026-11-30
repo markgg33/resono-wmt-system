@@ -87,8 +87,11 @@ function setViewFormDisabled(disabled = true) {
   document
     .querySelectorAll("#viewLeaveEntryContainer .leave-entry")
     .forEach((row) => {
-      const status = row.dataset.leaveStatus || "Pending";
-      const isProcessed = status !== "Pending";
+      const status = String(row.dataset.leaveStatus || "Pending")
+        .trim()
+        .toLowerCase();
+
+      const isProcessed = status !== "pending";
 
       // Lock every field in Approved or Rejected rows.
       row.querySelectorAll("input, select, textarea").forEach((el) => {
@@ -154,7 +157,7 @@ document.addEventListener("click", function (e) {
 
 function loadRecipientsLeaveForView(selectedId) {
   fetch(
-    `../backend/dtr-requests/get_recipients.php?leave_id=${CURRENT_VIEW_LEAVE_ID}`,
+    `../backend/leave-request/get_recipients.php?leave_id=${CURRENT_VIEW_LEAVE_ID}`,
   )
     .then((res) => res.json())
     .then((data) => {
@@ -225,9 +228,11 @@ function openViewLeaveModal(leaveId) {
         // Store the database child-row ID (revised)
         div.dataset.leaveStatus = item.status || "Pending";
 
-        const status = item.status || "Pending";
-        const isPending = status === "Pending";
-        const isApproved = status === "Approved";
+        const status = String(item.status || "Pending").trim();
+        const normalizedStatus = status.toLowerCase();
+
+        const isPending = normalizedStatus === "pending";
+        const isApproved = normalizedStatus === "approved";
 
         const statusClass =
           status === "Approved"
@@ -653,7 +658,7 @@ function testSelectedLeaveEntries() {
 -------------------------------- */
 
 // NEW TEST (REFACTORED)
-function applyRBACForViewModal(perms) {
+/*function applyRBACForViewModal(perms) {
   const saveBtn = document.getElementById("saveLeaveChangesBtn");
   const approveBtn = document.getElementById("approveLeaveBtn");
   const rejectBtn = document.getElementById("rejectLeaveBtn");
@@ -681,11 +686,13 @@ function applyRBACForViewModal(perms) {
   // 🔒 Lock form by default
   setViewFormDisabled(true);
 
-  /* =========================
-     ACTIONS DROPDOWN LOGIC
-  ========================== */
 
-  if (perms.can_cancel /*|| perms.can_delete*/) {
+
+  // =========================
+     ACTIONS DROPDOWN LOGIC
+  // ========================== 
+
+  if (perms.can_cancel /*|| perms.can_delete) {
     if (actionsDropdown) {
       actionsDropdown.classList.remove("d-none");
     }
@@ -699,9 +706,9 @@ function applyRBACForViewModal(perms) {
     deleteBtn.classList.remove("d-none");
   }
 
-  /* =========================
-     MAIN ACTIONS
-  ========================== */
+  // =========================
+  //   MAIN ACTIONS
+  // ========================== 
 
   if (perms.can_edit) {
     saveBtn.classList.remove("d-none");
@@ -712,6 +719,65 @@ function applyRBACForViewModal(perms) {
   if (perms.can_approve) {
     approveBtn.classList.remove("d-none");
     rejectBtn.classList.remove("d-none");
+  }
+}*/
+
+function applyRBACForViewModal(perms) {
+  const saveBtn = document.getElementById("saveLeaveChangesBtn");
+  const approveBtn = document.getElementById("approveLeaveBtn");
+  const rejectBtn = document.getElementById("rejectLeaveBtn");
+  const addBtn = document.getElementById("viewAddLeaveEntryBtn");
+  const cancelBtn = document.getElementById("cancelLeaveBtn");
+  const deleteBtn = document.getElementById("deleteLeaveBtn");
+  const actionsDropdown = document.getElementById("leaveActionsDropdown");
+
+  // Hide action buttons first.
+  [saveBtn, approveBtn, rejectBtn, addBtn].forEach((btn) => {
+    if (btn) btn.classList.add("d-none");
+  });
+
+  [cancelBtn, deleteBtn].forEach((btn) => {
+    if (btn) btn.classList.add("d-none");
+  });
+
+  if (actionsDropdown) {
+    actionsDropdown.classList.add("d-none");
+  }
+
+  // Lock the form by default.
+  setViewFormDisabled(true);
+
+  // Cancel / delete permissions.
+  if (perms.can_cancel && actionsDropdown) {
+    actionsDropdown.classList.remove("d-none");
+  }
+
+  if (perms.can_cancel && cancelBtn) {
+    cancelBtn.classList.remove("d-none");
+  }
+
+  if (perms.can_delete && deleteBtn) {
+    deleteBtn.classList.remove("d-none");
+  }
+
+  // Edit permissions.
+  if (perms.can_edit) {
+    if (saveBtn) saveBtn.classList.remove("d-none");
+
+    // Enable editable fields, but keep processed leave entries locked.
+    setViewFormDisabled(false);
+  }
+
+  // Approval / rejection permissions.
+  if (perms.can_approve) {
+    if (approveBtn) approveBtn.classList.remove("d-none");
+    if (rejectBtn) rejectBtn.classList.remove("d-none");
+
+    // If the approver cannot edit the request, keep other fields locked
+    // while allowing selection of pending leave entries.
+    if (!perms.can_edit) {
+      lockLeaveFieldsForDecision();
+    }
   }
 }
 
@@ -776,7 +842,7 @@ function openCreateLeaveModal() {
    LOAD RECIPIENTS
 -------------------------------- */
 function loadRecipientsLeave() {
-  fetch("../backend/dtr-requests/get_recipients.php") // ★ FIXED PATH
+  fetch("../backend/leave-request/get_recipients.php")
     .then((res) => res.json())
     .then((data) => {
       if (data.status !== "success") return;
@@ -1373,7 +1439,7 @@ function loadLeaveUsers(departmentId = "") {
   if (departmentId) {
     url += `?department_id=${departmentId}`;
   } else if (
-    USER_ROLE === "supervisor" &&
+    (USER_ROLE === "supervisor" || USER_ROLE === "manager-supervisor") &&
     Array.isArray(supervisorDepartments) &&
     supervisorDepartments.length
   ) {

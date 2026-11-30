@@ -70,22 +70,41 @@ function statusBadge(status) {
 // ===========================
 // LOAD RECIPIENTS
 // ===========================
-function loadRecipients(target = "#recipientSelect", selectedId = null) {
-  $.getJSON("../backend/dtr-requests/get_recipients.php", function (data) {
-    const select = $(target);
-    select.empty().append('<option value="">-- Select Recipient --</option>');
-    if (data.status === "success" && Array.isArray(data.recipients)) {
-      data.recipients.forEach((r) => {
-        select.append(
-          `<option value="${r.id}" ${selectedId == r.id ? "selected" : ""}>
-            ${r.username} (${r.role})
-          </option>`
-        );
-      });
-    } else {
-      select.append('<option value="">No recipients available</option>');
-    }
-  });
+function loadRecipients(
+  target = "#recipientSelect",
+  selectedId = null,
+  callback = null,
+  amendmentId = null
+) {
+  const url = amendmentId
+    ? `../backend/dtr-requests/get_recipients.php?amendment_id=${encodeURIComponent(amendmentId)}`
+    : "../backend/dtr-requests/get_recipients.php";
+
+  $.getJSON(url)
+    .done(function (data) {
+      const select = $(target);
+      select.empty().append('<option value="">-- Select Recipient --</option>');
+      if (data.status === "success" && Array.isArray(data.recipients)) {
+        data.recipients.forEach((r) => {
+          select.append(
+            `<option value="${r.id}">${r.username} (${r.role})</option>`
+          );
+        });
+        if (selectedId != null) {
+          select.val(String(selectedId));
+        }
+      } else {
+        select.append('<option value="">No recipients available</option>');
+      }
+
+      if (typeof callback === "function") callback();
+    })
+    .fail(function () {
+      $(target)
+        .empty()
+        .append('<option value="">Error loading recipients</option>');
+      if (typeof callback === "function") callback();
+    });
 }
 
 // ===========================
@@ -278,12 +297,16 @@ const userAmendment = (() => {
     $("#userEditNewDate").val(newDate || ""); // optional
     $("#userEditNewStartTime").val(newStart ? formatTimeHHMM(newStart) : "");
     $("#userEditReason").val(req.reason || "");
-    loadRecipients("#userEditRecipientSelect", req.recipient_id);
-
-    // Show modal
-    new bootstrap.Modal(
-      document.getElementById("userEditAmendmentModal")
-    ).show();
+    loadRecipients(
+      "#userEditRecipientSelect",
+      req.recipient_id,
+      function () {
+        new bootstrap.Modal(
+          document.getElementById("userEditAmendmentModal")
+        ).show();
+      },
+      req.id
+    );
   });
 
   // ===========================

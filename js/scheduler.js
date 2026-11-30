@@ -16,7 +16,12 @@ let dragStartKey = null;
 let dragMode = "add"; // "add" or "remove"
 
 //const CODES_WITH_CALLTIME = new Set(["W", "PH", "CB"]);
-const CODES_WITH_CALLTIME = new Set(["W", "RH", "SH", "CB"]);
+//const CODES_WITH_CALLTIME = new Set(["W", "RH", "SH", "CB"]); WORKING VERSION
+// Codes that support call time (including optional call time)
+const CODES_WITH_CALLTIME = new Set(["W", "RH", "SH", "CBRH", "CBSH", "CB"]);
+
+// Codes that require call time
+const CODES_REQUIRING_CALLTIME = new Set(["W", "CBRH", "CBSH", "CB"]);
 
 // TIME FORMAT HELPER FOR CALL TIME DISPLAY =============================
 
@@ -48,7 +53,7 @@ function parseKey(key) {
 
 function getCellByKey(key) {
   return document.querySelector(
-    `td.scheduler-cell[data-key="${CSS.escape(key)}"]`
+    `td.scheduler-cell[data-key="${CSS.escape(key)}"]`,
   );
 }
 
@@ -328,8 +333,48 @@ async function loadSchedulerDepartments() {
   });
 }
 
+async function loadSchedulerEmployees(departmentId = "") {
+  const employeeSelect = document.getElementById("schedulerEmployeeFilter");
+
+  if (!employeeSelect) {
+    console.error("Missing #schedulerEmployeeFilter in Scheduler HTML.");
+    return;
+  }
+
+  employeeSelect.innerHTML = '<option value="">All Employees</option>';
+
+  try {
+    let url = "../backend/scheduler/get_scheduler_employees.php";
+
+    if (departmentId) {
+      url += `?department_id=${encodeURIComponent(departmentId)}`;
+    }
+
+    const res = await fetch(url);
+    const data = await res.json();
+
+    if (!res.ok || !data.success) {
+      console.error("Failed to load employees:", data.message || res.status);
+      return;
+    }
+
+    data.employees.forEach((employee) => {
+      const option = document.createElement("option");
+
+      option.value = employee.id;
+      option.textContent = employee.employee_id
+        ? `${employee.name} (${employee.employee_id})`
+        : employee.name;
+
+      employeeSelect.appendChild(option);
+    });
+  } catch (error) {
+    console.error("Employee dropdown loading error:", error);
+  }
+}
+
 async function loadSchedulerMatrix() {
-  const deptId = document.getElementById("schedulerDepartmentFilter").value;
+  /*const deptId = document.getElementById("schedulerDepartmentFilter").value;
   const monthVal = document.getElementById("schedulerMonth").value;
   if (!monthVal) {
     alert("Select month.");
@@ -342,7 +387,28 @@ async function loadSchedulerMatrix() {
   scheduler.toDelete = new Set();
 
   let url = `../backend/scheduler/get_scheduler_matrix.php?month=${monthVal}`;
-  if (deptId) url += `&department_id=${encodeURIComponent(deptId)}`;
+  if (deptId) url += `&department_id=${encodeURIComponent(deptId)}`;*/
+
+  const deptId = document.getElementById("schedulerDepartmentFilter").value;
+
+  const employeeId = document.getElementById("schedulerEmployeeFilter").value;
+
+  const monthVal = document.getElementById("schedulerMonth").value;
+
+  if (!monthVal) {
+    alert("Select month.");
+    return;
+  }
+
+  let url = `../backend/scheduler/get_scheduler_matrix.php?month=${encodeURIComponent(monthVal)}`;
+
+  if (deptId) {
+    url += `&department_id=${encodeURIComponent(deptId)}`;
+  }
+
+  if (employeeId) {
+    url += `&employee_id=${encodeURIComponent(employeeId)}`;
+  }
 
   const res = await fetch(url);
   const data = await res.json();
@@ -363,7 +429,7 @@ async function loadSchedulerMatrix() {
   const leaveRes = await fetch(
     `../backend/scheduler/get_approved_leave_days.php?start=${data.start}&end=${
       data.end
-    }${deptId ? `&department_id=${deptId}` : ""}`
+    }${deptId ? `&department_id=${deptId}` : ""}`,
   );
 
   const leaveData = await leaveRes.json();
@@ -381,7 +447,7 @@ function confirmDeleteSelected() {
 
   if (
     !confirm(
-      `Delete ${scheduler.selected.size} cell(s)? This will remove saved schedule from DB after you click Save Changes.`
+      `Delete ${scheduler.selected.size} cell(s)? This will remove saved schedule from DB after you click Save Changes.`,
     )
   )
     return;
@@ -529,7 +595,10 @@ function renderMatrix() {
             case "SPND":
               colorClass = "scheduler-spnd";
               break;
-            case "ABSENT":
+            case "RH - ABSENT":
+              colorClass = "scheduler-absent";
+              break;
+            case "SH - ABSENT":
               colorClass = "scheduler-absent";
               break;
             case "CB":
@@ -727,11 +796,12 @@ function applyToSelected() {
     ? normalizeCallTime(rawCt)
     : null;
 
-  if (CODES_WITH_CALLTIME.has(codeUpper) && !callTime) {
+  //if (CODES_WITH_CALLTIME.has(codeUpper) && !callTime) {
+  if (CODES_REQUIRING_CALLTIME.has(codeUpper) && !callTime) {
     alert(
       "Please select a valid call time (HH:MM) before applying " +
         codeUpper +
-        "."
+        ".",
     );
     return;
   }
@@ -742,7 +812,7 @@ function applyToSelected() {
   });
 
   bootstrap.Modal.getInstance(
-    document.getElementById("schedulerConfirmModal")
+    document.getElementById("schedulerConfirmModal"),
   )?.hide();
   renderMatrix();
   syncSchedulerCallTimeFromSelection();
@@ -758,7 +828,7 @@ function escapeHtml(str) {
         ">": "&gt;",
         '"': "&quot;",
         "'": "&#039;",
-      }[s])
+      })[s],
   );
 }
 
@@ -794,7 +864,7 @@ async function saveSchedulerChanges() {
 
   if (
     !confirm(
-      `Save ${changes.length} update(s) and ${deletes.length} delete(s)?`
+      `Save ${changes.length} update(s) and ${deletes.length} delete(s)?`,
     )
   )
     return;
@@ -857,7 +927,7 @@ function attachSchedulerSelectionHandlers() {
   loadSchedulerDepartments();
 });*/
 
-PageManager.register("scheduler", {
+/*PageManager.register("scheduler", {
   async init() {
     console.log("Scheduler initialized");
 
@@ -867,5 +937,43 @@ PageManager.register("scheduler", {
   async refresh() {
     // Empty for now.
     // Later we can reload data if desired.
+  },
+});*/
+
+PageManager.register("scheduler", {
+  async init() {
+    console.log("Scheduler initialized");
+
+    await loadSchedulerDepartments();
+
+    // Populate employees on initial page load.
+    await loadSchedulerEmployees();
+
+    // Bind the department filter only once.
+    const departmentSelect = document.getElementById(
+      "schedulerDepartmentFilter",
+    );
+
+    const employeeSelect = document.getElementById("schedulerEmployeeFilter");
+
+    if (
+      departmentSelect &&
+      departmentSelect.dataset.employeeFilterBound !== "1"
+    ) {
+      departmentSelect.dataset.employeeFilterBound = "1";
+
+      departmentSelect.addEventListener("change", async () => {
+        // Reset the employee selection when department changes.
+        if (employeeSelect) {
+          employeeSelect.value = "";
+        }
+
+        await loadSchedulerEmployees(departmentSelect.value);
+      });
+    }
+  },
+
+  async refresh() {
+    // Keep existing refresh behavior.
   },
 });

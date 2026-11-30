@@ -6,7 +6,7 @@ require_once "../backend/connection_db.php"; // Adjust path if needed
 
 
 // Check if user is logged in and has an authorized role
-$allowedRoles = ['admin', 'hr', 'executive', 'supervisor'];
+$allowedRoles = ['admin', 'hr', 'executive', 'supervisor', 'manager-supervisor'];
 
 if (!isset($_SESSION['user_id'])) {
     http_response_code(401);
@@ -24,7 +24,7 @@ $loggedInUserRole = $_SESSION['role'];
 $userId = $_SESSION['user_id'];
 
 // If supervisor, fetch their department assignment
-if ($loggedInUserRole === 'supervisor') {
+if (in_array($loggedInUserRole, ['supervisor', 'manager-supervisor'], true)) {
     $supervisorDepartments = [];
     $stmt = $conn->prepare("SELECT department_id FROM user_departments WHERE user_id = ?");
     $stmt->bind_param("i", $userId);
@@ -198,15 +198,17 @@ include "../modals/wmt-success-modal.php";
                 </li>
 
                 <li>
-                    <a class="sidebar-dropdown d-flex justify-content-between align-items-center" data-bs-toggle="collapse" href="#consolidateSubmenu" role="button" aria-expanded="false" aria-controls="consolidateSubmenu">
-                        <span><i class="fa-solid fa-layer-group"></i></i>CONSOLIDATIONS</span>
-                        <i class="fa-solid fa-caret-down"></i>
-                    </a>
+                    <?php if ($loggedInUserRole === 'admin' || $loggedInUserRole === 'executive' || $loggedInUserRole === 'hr'): ?>
+                        <a class="sidebar-dropdown d-flex justify-content-between align-items-center" data-bs-toggle="collapse" href="#consolidateSubmenu" role="button" aria-expanded="false" aria-controls="consolidateSubmenu">
+                            <span><i class="fa-solid fa-layer-group"></i></i>CONSOLIDATIONS</span>
+                            <i class="fa-solid fa-caret-down"></i>
+                        </a>
 
-                    <ul class="collapse sidebar-submenu list-unstyled ps-3" id="consolidateSubmenu">
-                        <li class="sidebar-list-item" data-page="individual-con" onclick="changePage('individual-con')">Individual Consolidation</li>
-                        <li class="sidebar-list-item" data-page="team-con" onclick="changePage('team-con')">Team Consolidation</li>
-                    </ul>
+                        <ul class="collapse sidebar-submenu list-unstyled ps-3" id="consolidateSubmenu">
+                            <li class="sidebar-list-item" data-page="individual-con" onclick="changePage('individual-con')">Individual Consolidation</li>
+                            <li class="sidebar-list-item" data-page="team-con" onclick="changePage('team-con')">Team Consolidation</li>
+                        </ul>
+                    <?php endif; ?>
                 </li>
 
                 <!----USER MANAGEMENT---->
@@ -261,7 +263,7 @@ include "../modals/wmt-success-modal.php";
                 <div class="main-title mb-4 d-flex justify-content-between align-items-center">
                     <h1 class="fw-bold">STATUS DASHBOARD</h1>
 
-                    <?php if (in_array($loggedInUserRole, ['admin', 'executive', 'hr', 'supervisor'])): ?>
+                    <?php if (in_array($loggedInUserRole, ['admin', 'executive', 'hr', 'supervisor', 'manager-supervisor'])): ?>
                         <!-- Department Filter (admins, hr, executives, supervisors) -->
                         <div>
                             <select id="dashDepartmentFilter" class="form-select shadow-sm">
@@ -951,7 +953,7 @@ include "../modals/wmt-success-modal.php";
                     </div>
 
                     <!-- Department Filter -->
-                    <div class="row mb-3 align-items-end">
+                    <!--div class="row mb-3 align-items-end">
                         <div class="col-md-4">
                             <label for="adminDepartmentFilter" class="form-label">Filter by Department:</label>
                             <select id="adminDepartmentFilter" class="form-select">
@@ -963,8 +965,57 @@ include "../modals/wmt-success-modal.php";
                                 <i class="fa fa-user-plus"></i> Create User
                             </button>
                         </div>
-                    </div>
+                    </div-->
 
+
+                    <!-- Search and Filters -->
+                    <div class="row mb-3 align-items-end g-3">
+
+                        <!-- Search Bar -->
+                        <div class="col-md-4">
+                            <label for="userSearchInput" class="form-label">
+                                Search User:
+                            </label>
+                            <input
+                                type="search"
+                                id="userSearchInput"
+                                class="form-control"
+                                placeholder="Search name or employee ID...">
+                        </div>
+
+                        <!-- Department Filter -->
+                        <div class="col-md-3">
+                            <label for="adminDepartmentFilter" class="form-label">
+                                Filter by Department:
+                            </label>
+                            <select id="adminDepartmentFilter" class="form-select">
+                                <option value="">All Departments</option>
+                            </select>
+                        </div>
+
+                        <!-- Status Filter -->
+                        <div class="col-md-2">
+                            <label for="userStatusFilter" class="form-label">
+                                Filter by Status:
+                            </label>
+                            <select id="userStatusFilter" class="form-select">
+                                <option value="">All Statuses</option>
+                                <option value="active">Active</option>
+                                <option value="inactive">Inactive</option>
+                            </select>
+                        </div>
+
+                        <!-- Create User -->
+                        <div class="col-md-3 text-md-end">
+                            <button
+                                class="btn btn-success"
+                                data-bs-toggle="modal"
+                                data-bs-target="#addUserModal">
+                                <i class="fa fa-user-plus"></i> Create User
+                            </button>
+                        </div>
+
+                    </div>
 
                     <!-- Users Table -->
                     <div class="table-responsive">
@@ -1044,123 +1095,125 @@ include "../modals/wmt-success-modal.php";
             </div>
 
             <!--- COMMENDATION PAGE --->
-            <div id="commendation-page" class="page-content">
-                <div class="main-title mb-3">
-                    <h1 class="fw-bold">COMMENDATIONS</h1>
-                </div>
-
-                <!-- 🔍 Filter Section -->
-                <div class="filters mb-3 row g-2 align-items-end">
-                    <div class="col-md-2">
-                        <label for="commendStartDate" class="form-label">From Date</label>
-                        <input type="date" id="commendStartDate" class="form-control" />
+            <?php if ($loggedInUserRole === 'admin' || $loggedInUserRole === 'executive' || $loggedInUserRole === 'hr' || $loggedInUserRole === 'manager-supervisor' || $loggedInUserRole === 'supervisor'): ?>
+                <div id="commendation-page" class="page-content">
+                    <div class="main-title mb-3">
+                        <h1 class="fw-bold">COMMENDATIONS</h1>
                     </div>
 
-                    <div class="col-md-2">
-                        <label for="commendEndDate" class="form-label">To Date</label>
-                        <input type="date" id="commendEndDate" class="form-control" />
-                    </div>
-
-                    <!-- 👥 Department Filter (Admins / Executives / HR Only) -->
-                    <?php if ($loggedInUserRole === 'admin' || $loggedInUserRole === 'executive' || $loggedInUserRole === 'hr'): ?>
+                    <!-- 🔍 Filter Section -->
+                    <div class="filters mb-3 row g-2 align-items-end">
                         <div class="col-md-2">
-                            <label for="commendValueFilter" class="form-label">Value</label>
-                            <select class="form-select" id="commendValueFilter">
-                                <option value="">Value</option>
+                            <label for="commendStartDate" class="form-label">From Date</label>
+                            <input type="date" id="commendStartDate" class="form-control" />
+                        </div>
+
+                        <div class="col-md-2">
+                            <label for="commendEndDate" class="form-label">To Date</label>
+                            <input type="date" id="commendEndDate" class="form-control" />
+                        </div>
+
+                        <!-- 👥 Department Filter (Admins / Executives / HR Only) -->
+                        <?php if ($loggedInUserRole === 'admin' || $loggedInUserRole === 'executive' || $loggedInUserRole === 'hr' ): ?>
+                            <div class="col-md-2">
+                                <label for="commendValueFilter" class="form-label">Value</label>
+                                <select class="form-select" id="commendValueFilter">
+                                    <option value="">Value</option>
+                                </select>
+                            </div>
+
+
+                            <div class="col-md-2">
+                                <label for="commendFilterUser" class="form-label">Employee</label>
+                                <select id="commendFilterUser" class="form-select">
+                                    <option value="">All Employees</option>
+                                </select>
+                            </div>
+                        <?php endif; ?>
+
+                        <div class="col-md-2">
+                            <label for="commendFilterStatus" class="form-label">Status</label>
+                            <select id="commendFilterStatus" class="form-select">
+                                <option value="all">All</option>
+                                <option value="pending" selected>Pending</option>
+                                <option value="approved">Approved</option>
+                                <option value="rejected">Rejected</option>
                             </select>
                         </div>
 
-
                         <div class="col-md-2">
-                            <label for="commendFilterUser" class="form-label">Employee</label>
-                            <select id="commendFilterUser" class="form-select">
-                                <option value="">All Employees</option>
+                            <label for="commendFilterType" class="form-label">Type</label>
+                            <select id="commendFilterType" class="form-select">
+                                <option value="all">All</option>
+                                <option value="commend" selected>Commend</option>
+                                <option value="deduct">Deduct</option>
                             </select>
                         </div>
-                    <?php endif; ?>
 
-                    <div class="col-md-2">
-                        <label for="commendFilterStatus" class="form-label">Status</label>
-                        <select id="commendFilterStatus" class="form-select">
-                            <option value="all">All</option>
-                            <option value="pending" selected>Pending</option>
-                            <option value="approved">Approved</option>
-                            <option value="rejected">Rejected</option>
-                        </select>
+                        <!-- Buttons -->
+                        <div class="col-md-2 d-flex gap-2">
+                            <button class="btn btn-success w-50" onclick="filterCommendations()">Filter</button>
+                            <button class="btn btn-secondary w-50" onclick="resetCommendations()">Reset</button>
+                        </div>
+
                     </div>
 
-                    <div class="col-md-2">
-                        <label for="commendFilterType" class="form-label">Type</label>
-                        <select id="commendFilterType" class="form-select">
-                            <option value="all">All</option>
-                            <option value="commend" selected>Commend</option>
-                            <option value="deduct">Deduct</option>
-                        </select>
+                    <!-- Commendation Table -->
+                    <div class="table-responsive">
+                        <table class="table table-bordered table-striped" id="commendation-table">
+                            <thead>
+                                <tr>
+                                    <th>Date</th>
+                                    <th>Nominator</th>
+                                    <th>Email</th>
+                                    <th>Nominee Name</th>
+                                    <th>Values</th>
+                                    <th>Points Awarded</th>
+                                    <th>Type</th>
+                                    <th>Status</th>
+                                    <th>Action</th>
+                                </tr>
+                            </thead>
+                            <tbody></tbody>
+                        </table>
                     </div>
-
-                    <!-- Buttons -->
-                    <div class="col-md-2 d-flex gap-2">
-                        <button class="btn btn-success w-50" onclick="filterCommendations()">Filter</button>
-                        <button class="btn btn-secondary w-50" onclick="resetCommendations()">Reset</button>
-                    </div>
-
-                </div>
-
-                <!-- Commendation Table -->
-                <div class="table-responsive">
-                    <table class="table table-bordered table-striped" id="commendation-table">
-                        <thead>
-                            <tr>
-                                <th>Date</th>
-                                <th>Nominator</th>
-                                <th>Email</th>
-                                <th>Nominee Name</th>
-                                <th>Values</th>
-                                <th>Points Awarded</th>
-                                <th>Type</th>
-                                <th>Status</th>
-                                <th>Action</th>
-                            </tr>
-                        </thead>
-                        <tbody></tbody>
-                    </table>
-                </div>
-                <div id="commendationPagination" class="my-3 d-flex justify-content-center"></div>
-                </table>
-            </div>
-
-            <!--- COMMENDATION LIST PAGE --->
-            <div id="commend-list-page" class="page-content">
-                <div class="main-title mb-3">
-                    <h1 class="fw-bold">COMMENDATIONS LIST</h1>
-                </div>
-
-                <div class="d-flex justify-content-between align-items-center mb-2">
-                    <div class="text-muted small">
-                        Total points:
-                        <span id="commendTotalPoints" class="fw-bold">0</span>
-                    </div>
-                </div>
-
-
-                <div class="table-responsive">
-                    <table class="table table-bordered table-striped" id="commend-list-table">
-                        <thead>
-                            <tr>
-                                <th>Date</th>
-                                <th>Nominator</th>
-                                <th>Value</th>
-                                <th>Type</th>
-                                <th>Points</th>
-                                <th>Action</th>
-                            </tr>
-                        </thead>
-                        <tbody></tbody>
+                    <div id="commendationPagination" class="my-3 d-flex justify-content-center"></div>
                     </table>
                 </div>
 
-                <div id="commendListPagination" class="my-3 d-flex justify-content-center"></div>
-            </div>
+                <!--- COMMENDATION LIST PAGE --->
+                <div id="commend-list-page" class="page-content">
+                    <div class="main-title mb-3">
+                        <h1 class="fw-bold">COMMENDATIONS LIST</h1>
+                    </div>
+
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <div class="text-muted small">
+                            Total points:
+                            <span id="commendTotalPoints" class="fw-bold">0</span>
+                        </div>
+                    </div>
+
+
+                    <div class="table-responsive">
+                        <table class="table table-bordered table-striped" id="commend-list-table">
+                            <thead>
+                                <tr>
+                                    <th>Date</th>
+                                    <th>Nominator</th>
+                                    <th>Value</th>
+                                    <th>Type</th>
+                                    <th>Points</th>
+                                    <th>Action</th>
+                                </tr>
+                            </thead>
+                            <tbody></tbody>
+                        </table>
+                    </div>
+
+                    <div id="commendListPagination" class="my-3 d-flex justify-content-center"></div>
+                </div>
+            <?php endif; ?>
 
             <!-- TEAM CONSOLIDATION PAGE -->
             <div id="team-con-page" class="page-content">
@@ -1949,6 +2002,18 @@ include "../modals/wmt-success-modal.php";
                     </div>
 
                     <div class="col-md-3">
+                        <label for="schedulerEmployeeFilter">
+                            Select Employee
+                        </label>
+
+                        <select
+                            class="form-select"
+                            id="schedulerEmployeeFilter">
+                            <option value="">All Employees</option>
+                        </select>
+                    </div>
+
+                    <div class="col-md-3">
                         <label for="schedulerMonth">Select Month</label>
                         <input type="month" id="schedulerMonth" class="form-control" />
                     </div>
@@ -1964,6 +2029,8 @@ include "../modals/wmt-success-modal.php";
                     <span class="me-2"><b>OFF</b>=Rest</span>
                     <span class="me-2"><b>RH</b>=Regular Holiday</span>
                     <span class="me-2"><b>SH</b>=Special Holiday</span>
+                    <span class="me-2"><b>CBRH</b>=Call Back Regular Holiday</span>
+                    <span class="me-2"><b>CBSH</b>=Call Back Special Holiday</span>
                     <span class="me-2"><b>RHL</b>=Regular Holiday Leave</span>
                     <span class="me-2"><b>Leave</b>=Paid Leave</span>
                     <span class="me-2"><b>Sick-PL</b>=Paid Sick Leave</span>
@@ -2003,6 +2070,8 @@ include "../modals/wmt-success-modal.php";
                                 <button id="btnSBL" class="btn btn-outline-warning" onclick="setSelectedCode('SBL', this)">SBL</button>
                                 <button id="btnLWOP" class="btn btn-outline-danger" onclick="setSelectedCode('LWOP', this)">LWOP</button>
                                 <button id="btnSPND" class="btn btn-outline-danger" onclick="setSelectedCode('SPND', this)">SPND</button>
+                                <button id="btnCBRH" class="btn btn-outline-info" onclick="setSelectedCode('CBRH', this)">CBRH</button>
+                                <button id="btnCBSH" class="btn btn-outline-info" onclick="setSelectedCode('CBSH', this)">CBSH</button>
                             </div>
                         </div>
 
@@ -2177,8 +2246,8 @@ include "../modals/wmt-success-modal.php";
     <script src="../js/idle-session-timeout.js"></script>
     <script src="../js/announcements.js"></script>
     <script src="../js/consolidation.js"></script>
-    <script src="../js/task-insertion-request.js"></script>
-    <script src="../js/task-insertion-history.js"></script>
+    <!--script src="../js/task-insertion-request.js"></script-->
+    <!--script src="../js/task-insertion-history.js"></script-->
     <script src="../js/start-tag-task.js"></script>
     <script src="../js/slider-function.js"></script>
     <script src="../js/load-monthly-summary.js"></script>

@@ -116,48 +116,82 @@ header('Content-Type: application/json');
 $userId   = $_SESSION['user_id'] ?? null;
 $userRole = $_SESSION['role'] ?? null;
 
-if (!$userId || !$userRole || !in_array($userRole, ['admin', 'executive', 'hr', 'supervisor'])) {
+if (!$userId || !$userRole || !in_array($userRole, ['admin', 'executive', 'hr', 'supervisor', 'manager-supervisor'])) {
     echo json_encode(["status" => "error", "message" => "Unauthorized"]);
     exit;
 }
 
-// Pagination setup
+// Pagination / exact request lookup
+$requestId = isset($_GET['id']) ? (int)$_GET['id'] : 0;
+
 $page   = isset($_GET['page']) ? (int)$_GET['page'] : 1;
 $limit  = 10;
 $offset = ($page - 1) * $limit;
 
-// 🧩 Role-based filter
-$whereClause = "WHERE da.status = 'Pending'";
+/*
+|--------------------------------------------------------------------------
+| Role-based visibility
+|--------------------------------------------------------------------------
+*/
 
-// ✅ Admin, HR, Executive can see ALL requests
-if (in_array($userRole, ['admin', 'hr', 'executive'])) {
-    // No additional filters - they see everything
+// For the general listing, show Pending requests only.
+// For a specific amendment, do not restrict by status.
+/*
+|--------------------------------------------------------------------------
+| Role-based visibility
+|--------------------------------------------------------------------------
+*/
+
+$whereClause = "WHERE 1=1";
+
+// General listing: Pending only.
+// Specific amendment lookup: allow any status.
+if ($requestId <= 0) {
+    $whereClause .= " AND da.status = 'Pending'";
 }
-// ✅ Supervisor can see requests from their department users
-elseif ($userRole === 'supervisor') {
-    // Get supervisor's department(s)
-    $deptQuery = $conn->prepare("SELECT department_id FROM user_departments WHERE user_id = ?");
-    $deptQuery->bind_param("i", $userId);
-    $deptQuery->execute();
-    $deptResult = $deptQuery->get_result();
-    
-    $supervisorDepts = [];
-    while ($d = $deptResult->fetch_assoc()) {
-        $supervisorDepts[] = (int)$d['department_id'];
-    }
-    $deptQuery->close();
-    
-    if (!empty($supervisorDepts)) {
-        $deptList = implode(",", $supervisorDepts);
-        // Supervisor sees: their own requests OR requests from users in their department(s)
-        $whereClause .= " AND (da.user_id = " . intval($userId) . " 
-                         OR da.user_id IN (
-                             SELECT user_id FROM user_departments WHERE department_id IN ($deptList)
-                         ))";
-    } else {
-        // Supervisor with no departments → only see their own requests
-        $whereClause .= " AND da.user_id = " . intval($userId);
-    }
+
+$uid = (int)$userId;
+
+// Specific amendment lookup
+if ($requestId > 0) {
+    $whereClause .= " AND da.id = " . (int)$requestId;
+}
+
+// ADMIN / HR / EXECUTIVE
+if (in_array($userRole, ['admin', 'hr', 'executive'], true)) {
+
+    // Full access.
+
+}
+
+// SUPERVISOR / MANAGER-SUPERVISOR
+elseif (in_array($userRole, ['supervisor', 'manager-supervisor'], true)) {
+
+    $whereClause .= "
+        AND (
+            da.recipient_id = $uid
+            OR da.user_id IN (
+                SELECT employee_dept.user_id
+                FROM user_departments employee_dept
+                WHERE employee_dept.department_id IN (
+                    SELECT supervisor_dept.department_id
+                    FROM user_departments supervisor_dept
+                    WHERE supervisor_dept.user_id = $uid
+                )
+            )
+        )
+    ";
+}
+
+// OTHER ROLES
+else {
+
+    echo json_encode([
+        "status" => "error",
+        "message" => "Unauthorized"
+    ]);
+
+    exit;
 }
 
 // 🧮 Count total for pagination
@@ -165,6 +199,13 @@ $countQuery = "SELECT COUNT(*) AS total FROM dtr_amendments da $whereClause";
 $countResult = $conn->query($countQuery);
 $totalRows   = $countResult ? (int)$countResult->fetch_assoc()['total'] : 0;
 $totalPages  = ceil($totalRows / $limit);
+
+// Do not paginate when fetching one specific amendment
+$paginationSql = "";
+
+if ($requestId <= 0) {
+    $paginationSql = "LIMIT $limit OFFSET $offset";
+}
 
 // 🧠 ARCHIVE-AWARE MAIN QUERY
 $query = "
@@ -212,8 +253,8 @@ $query = "
         ON (td.id = tl_main.task_description_id OR td.id = tl_archive.task_description_id)
     LEFT JOIN users r ON da.recipient_id = r.id
     $whereClause
-    ORDER BY da.id DESC
-    LIMIT $limit OFFSET $offset
+ORDER BY da.id DESC
+$paginationSql
 ";
 
 $result = $conn->query($query);
@@ -221,8 +262,14 @@ $requests = [];
 
 if ($result) {
     while ($row = $result->fetch_assoc()) {
-        // 🚫 Skip self-directed requests
-        if ($row['requester_id'] == $row['recipient_id']) continue;
+        // Skip self-directed requests only in the general listing.
+        // Do not prevent a specific amendment from loading for editing.
+        if (
+            $requestId <= 0 &&
+            (int)$row['requester_id'] === (int)$row['recipient_id']
+        ) {
+            continue;
+        }
 
         $requests[] = [
             "id"              => $row["id"],
@@ -237,7 +284,7 @@ if ($result) {
             "recipient_id"    => $row["recipient_id"],
             "recipient_name"  => $row["recipient_name"],
             "recipient_role"  => $row["recipient_role"],
-            "task_description"=> $row["task_description"],
+            "task_description" => $row["task_description"],
             "source_table"    => $row["source_table"],
 
             // for table display
@@ -267,4 +314,3 @@ echo json_encode([
 ]);
 
 $conn->close();
-?>

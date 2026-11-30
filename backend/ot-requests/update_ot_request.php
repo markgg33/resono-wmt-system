@@ -80,6 +80,14 @@ $stmt->close();
 $conn->close();
 */
 
+// =====================================================
+// OT BACKEND VERSION IDENTIFICATION
+// =====================================================
+
+define('OT_BACKEND_VERSION', 'OT-UPDATE-2026-11-24-V2-LOCAL');
+
+header('X-OT-Backend-Version: ' . OT_BACKEND_VERSION);
+
 //8hrs and 15 mins excess OT Ruling
 session_start();
 require '../connection_db.php';
@@ -296,7 +304,7 @@ elseif ($userRole === 'supervisor') {
 elseif (
     in_array(
         $userRole,
-        ['admin', 'hr', 'executive'],
+        ['admin', 'hr', 'executive', 'manager-supervisor'],
         true
     )
 ) {
@@ -404,7 +412,8 @@ if (
             'supervisor',
             'admin',
             'hr',
-            'executive'
+            'executive',
+            'manager-supervisor'
         ],
         true
     )
@@ -443,7 +452,8 @@ if (
             [
                 'admin',
                 'hr',
-                'executive'
+                'executive',
+                'manager-supervisor'
             ],
             true
         )
@@ -452,7 +462,7 @@ if (
         echo json_encode([
             'status' => 'error',
             'message' =>
-            'OT requests filed for another employee must be assigned to an Admin, HR, or Executive.'
+            'OT requests filed for another employee must be assigned to an Admin, HR, Executive, or Manager-Supervisor.'
         ]);
 
         exit;
@@ -567,162 +577,124 @@ if ($requestedOTSeconds > $excessPaidSeconds) {
 }
      */
 
-/* =====================================================
-   VALIDATE OT HOURS AGAINST THEORETICAL PAID HOURS EXCESS (NEW 8:00 BASIS)
-===================================================== */
-
-// 1) Check shift exists for the request owner (match submit: uses work_date)
-$shiftStmt = $conn->prepare("SELECT 1 FROM task_logs WHERE user_id=? AND work_date=? LIMIT 1");
-$shiftStmt->bind_param("is", $requestOwnerId, $tracker_date);
-$shiftStmt->execute();
-$shiftStmt->store_result();
-if ($shiftStmt->num_rows === 0) {
-    echo json_encode(['status' => 'error', 'message' => 'No shift found on this date.']);
-    exit;
-}
-$shiftStmt->close();
 
 /* =====================================================
-   BLOCK OT EDITS IF DTR AMENDMENTS ARE PENDING
+   VALIDATE OT HOURS AGAINST THEORETICAL PAID HOURS
+   8:00 BASELINE — UPDATE MODE
 ===================================================== */
 
-/*if (ot_has_pending_amendments(
-    $conn,
-    (int)$requestOwnerId,
-    $tracker_date
-)) {
-
-    echo json_encode([
-        'status' => 'error',
-        'message' =>
-        'This OT request cannot be update due to  pending DTR amendment request(s) for the selected date.'
-    ]);
-
-    exit;
-}*/
-
-// =====================================================
-// BLOCK MATERIAL OT CHANGES IF DTR AMENDMENTS ARE PENDING
-// =====================================================
-
-$currentHours = substr(
-    (string)($ownerRow['hours'] ?? ''),
-    0,
-    5
-);
-
-$requestedHours = sprintf(
-    '%02d:%02d',
-    (int)$matches[1],
-    (int)$matches[2]
-);
-
-$dateChanged = (
-    $currentTrackerDate !== $tracker_date
-);
-
-$hoursChanged = (
-    $currentHours !== $requestedHours
-);
-
-if ($dateChanged || $hoursChanged) {
-    if (
-        ot_has_pending_amendments(
-            $conn,
-            $requestOwnerId,
-            $tracker_date
-        )
-    ) {
-        echo json_encode([
-            'status' => 'error',
-            'message' =>
-            'You cannot change the OT date or hours while a pending DTR amendment exists for the selected date.'
-        ]);
-        exit;
-    }
-}
-
-// 2) Compute theoretical paid seconds (shared with submit/export)
-$paidSeconds = ot_compute_theoretical_paid_seconds($conn, $requestOwnerId, $tracker_date);
-
-// 3) Apply OT bounds
-/*$requiredPaidSeconds = 8 * 3600;  // 8:00
-$minOTSeconds = 15 * 60;          // 0:15
-$requestedOTSeconds = ((int)$matches[1] * 3600) + ((int)$matches[2] * 60);
-
-if ($requestedOTSeconds < $minOTSeconds) {
-    echo json_encode(['status' => 'error', 'message' => 'Minimum overtime duration is 15 minutes.']);
-    exit;
-}*/
-
-$requiredPaidSeconds = 8 * 3600;  // 8:00
-$minOTSeconds = 15 * 60;          // 0:15
-
+// Calculate requested OT duration in seconds.
 $requestedOTSeconds =
     ((int)$matches[1] * 3600) +
     ((int)$matches[2] * 60);
 
+
+// -----------------------------------------------------
+// 1. COMPUTE THEORETICAL PAID HOURS
+// -----------------------------------------------------
+
+$paidSeconds = ot_compute_theoretical_paid_seconds(
+    $conn,
+    $requestOwnerId,
+    $tracker_date
+);
+
+$requiredPaidSeconds = 8 * 3600;
+$minOTSeconds = 15 * 60;
+
+
+// -----------------------------------------------------
+// 2. REQUIRE AT LEAST 8:00 THEORETICAL PAID HOURS
+// -----------------------------------------------------
+
 if ($paidSeconds < $requiredPaidSeconds) {
-    echo json_encode(['status' => 'error', 'message' => 'You cannot file overtime unless theoretical paid hours reach at least 8:00.']);
-    exit;
-}
 
-/*$maxOTSeconds = $paidSeconds - $requiredPaidSeconds;
-$alreadyCommittedSeconds = ot_sum_committed_ot_seconds($conn, $requestOwnerId, $tracker_date, $id);
-$remainingOTSeconds = max(0, $maxOTSeconds - $alreadyCommittedSeconds);
-
-if ($requestedOTSeconds > $remainingOTSeconds) {
-    $remH = floor($remainingOTSeconds / 3600);
-    $remM = floor(($remainingOTSeconds % 3600) / 60);
-    $capH = floor($maxOTSeconds / 3600);
-    $capM = floor(($maxOTSeconds % 3600) / 60);
-    $usedH = floor($alreadyCommittedSeconds / 3600);
-    $usedM = floor(($alreadyCommittedSeconds % 3600) / 60);
     echo json_encode([
         'status' => 'error',
         'message' =>
-        'You can only file up to ' . sprintf('%d:%02d', $remH, $remM) .
-            ' more overtime for this date (' . sprintf('%d:%02d', $usedH, $usedM) .
-            ' already pending or approved on other requests; daily OT cap ' . sprintf('%d:%02d', $capH, $capM) .
-            ' above 8:00).'
+        'You cannot file overtime unless theoretical paid hours reach at least 8:00.'
     ]);
+
     exit;
-}*/
-
-// =====================================================
-// CALCULATE REMAINING OT CAPACITY
-// =====================================================
-
-$maxOTSeconds =
-    $paidSeconds -
-    $requiredPaidSeconds;
+}
 
 
+// -----------------------------------------------------
+// 3. CALCULATE THE DAILY OT CAP
+// -----------------------------------------------------
+
+$maxOTSeconds = max(
+    0,
+    $paidSeconds - $requiredPaidSeconds
+);
+
+
+// -----------------------------------------------------
+// 4. GET OTHER COMMITTED OT REQUESTS
+//
 // IMPORTANT:
-// Exclude the request currently being edited.
-// Otherwise the request's existing OT would count
-// against itself.
+// Exclude the current request ID.
+//
+// This prevents the existing OT hours of the request
+// being edited from consuming the available capacity.
+//
+// Pending and approved requests are counted by the
+// shared helper. Rejected requests are excluded.
+// -----------------------------------------------------
 
-$alreadyCommittedSeconds =
-    ot_sum_committed_ot_seconds(
-        $conn,
-        $requestOwnerId,
-        $tracker_date,
-        $id
-    );
+$alreadyCommittedSeconds = ot_sum_committed_ot_seconds(
+    $conn,
+    $requestOwnerId,
+    $tracker_date,
+    $id
+);
 
 
-$remainingOTSeconds =
-    max(
-        0,
-        $maxOTSeconds -
-            $alreadyCommittedSeconds
-    );
+// -----------------------------------------------------
+// 5. CALCULATE REMAINING CAPACITY
+// -----------------------------------------------------
 
+$remainingOTSeconds = max(
+    0,
+    $maxOTSeconds - $alreadyCommittedSeconds
+);
 
 // =====================================================
-// NO OT CAPACITY REMAINING
+// OT DEBUG INFORMATION
 // =====================================================
+
+$otDebug = [
+    'backend_version' => OT_BACKEND_VERSION,
+    'executed_file' => __FILE__,
+    'php_version' => PHP_VERSION,
+
+    'request_id' => $id,
+    'employee_id' => $requestOwnerId,
+    'tracker_date' => $tracker_date,
+
+    'theoretical_paid_seconds' => $paidSeconds,
+    'theoretical_paid_hours' => gmdate('H:i:s', $paidSeconds),
+
+    'required_baseline_seconds' => $requiredPaidSeconds,
+    'required_baseline_hours' => '08:00:00',
+
+    'maximum_ot_seconds' => $maxOTSeconds,
+    'maximum_ot_hours' => gmdate('H:i:s', $maxOTSeconds),
+
+    'committed_ot_seconds' => $alreadyCommittedSeconds,
+    'committed_ot_hours' => gmdate('H:i:s', $alreadyCommittedSeconds),
+
+    'remaining_ot_seconds' => $remainingOTSeconds,
+    'remaining_ot_hours' => gmdate('H:i:s', $remainingOTSeconds),
+
+    'requested_ot_seconds' => $requestedOTSeconds,
+    'requested_ot_hours' => gmdate('H:i:s', $requestedOTSeconds)
+];
+
+
+// -----------------------------------------------------
+// 6. CHECK WHETHER CAPACITY REMAINS
+// -----------------------------------------------------
 
 if ($remainingOTSeconds <= 0) {
 
@@ -736,72 +708,28 @@ if ($remainingOTSeconds <= 0) {
 }
 
 
-// =====================================================
-// REQUEST EXCEEDS REMAINING CAPACITY
-// =====================================================
+// -----------------------------------------------------
+// 7. PREVENT REQUEST FROM EXCEEDING REMAINING CAP
+// -----------------------------------------------------
 
-if (
-    $requestedOTSeconds >
-    $remainingOTSeconds
-) {
+if ($requestedOTSeconds > $remainingOTSeconds) {
 
-    $remH =
-        floor(
-            $remainingOTSeconds / 3600
-        );
+    $formatDuration = function ($seconds) {
+        $hours = floor($seconds / 3600);
+        $minutes = floor(($seconds % 3600) / 60);
 
-    $remM =
-        floor(
-            (
-                $remainingOTSeconds % 3600
-            ) / 60
-        );
-
-    $capH =
-        floor(
-            $maxOTSeconds / 3600
-        );
-
-    $capM =
-        floor(
-            (
-                $maxOTSeconds % 3600
-            ) / 60
-        );
-
-    $usedH =
-        floor(
-            $alreadyCommittedSeconds / 3600
-        );
-
-    $usedM =
-        floor(
-            (
-                $alreadyCommittedSeconds % 3600
-            ) / 60
-        );
+        return sprintf('%d:%02d', $hours, $minutes);
+    };
 
     echo json_encode([
         'status' => 'error',
         'message' =>
         'You can only file up to ' .
-            sprintf(
-                '%d:%02d',
-                $remH,
-                $remM
-            ) .
+            $formatDuration($remainingOTSeconds) .
             ' more overtime for this date (' .
-            sprintf(
-                '%d:%02d',
-                $usedH,
-                $usedM
-            ) .
+            $formatDuration($alreadyCommittedSeconds) .
             ' already pending or approved on other requests; daily OT cap ' .
-            sprintf(
-                '%d:%02d',
-                $capH,
-                $capM
-            ) .
+            $formatDuration($maxOTSeconds) .
             ' above 8:00).'
     ]);
 
@@ -809,32 +737,20 @@ if (
 }
 
 
-// =====================================================
-// MINIMUM OT RULE
+// -----------------------------------------------------
+// 8. APPLY THE 15-MINUTE MINIMUM RULE
 //
-// Normal minimum:
-//     15 minutes
-//
-// Residual exception:
-//     If the ENTIRE remaining OT capacity is less
-//     than 15 minutes, the employee may request
-//     that exact remaining amount.
+// Exception:
+// If the ENTIRE remaining capacity is below 15 minutes,
+// allow the exact remaining amount.
 //
 // Example:
+// Remaining capacity = 00:05
+// Request = 00:05 -> ALLOWED
 //
-//     Remaining = 00:05
-//     Request   = 00:05
-//     → ALLOW
-//
-//     Remaining = 00:05
-//     Request   = 00:10
-//     → DENY because it exceeds the cap
-//
-//     Remaining = 02:00
-//     Request   = 00:05
-//     → DENY because normal minimum is 15 minutes
-//
-// =====================================================
+// Remaining capacity = 02:00
+// Request = 00:05 -> DENIED
+// -----------------------------------------------------
 
 if (
     $remainingOTSeconds >= $minOTSeconds &&
@@ -924,9 +840,19 @@ $stmt->bind_param(
 );
 
 if ($stmt->execute()) {
-    echo json_encode(['status' => 'success', 'message' => 'OT request updated successfully.']);
+
+    echo json_encode([
+        'status' => 'success',
+        'message' => 'OT request updated successfully.',
+        'debug' => $otDebug
+    ]);
 } else {
-    echo json_encode(['status' => 'error', 'message' => 'Failed to update OT request.']);
+
+    echo json_encode([
+        'status' => 'error',
+        'message' => 'Failed to update OT request.',
+        'debug' => $otDebug
+    ]);
 }
 
 $stmt->close();

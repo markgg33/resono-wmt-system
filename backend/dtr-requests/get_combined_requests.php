@@ -463,7 +463,7 @@ if (isset($_GET['id'])) {
     /* ============================================
        SUPERVISOR ACCESS CHECK (MULTI-DEPARTMENT)
        ============================================ */
-    if ($userRole === 'supervisor') {
+    if (in_array($userRole, ['supervisor', 'manager-supervisor'], true)) {
 
         // Get ALL departments the supervisor belongs to
         $deptQuery = $conn->query("
@@ -563,7 +563,7 @@ if (!empty($search)) {
 /* ======================================================
    SUPERVISOR ACCESS (LIST) — MULTI-DEPARTMENT
    ====================================================== */
-if ($userRole === 'supervisor') {
+if (in_array($userRole, ['supervisor', 'manager-supervisor'], true)) {
 
     // Get all supervisor departments
     $deptQuery = $conn->query("

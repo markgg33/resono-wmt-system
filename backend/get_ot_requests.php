@@ -205,143 +205,128 @@ if (!empty($user)) {
 // ================================
 // STRICT ROLE-BASED VISIBILITY //NEW FOR TESTING
 // ================================
-if ($userRole === 'supervisor') {
 
-    // Get supervisor departments (primary only for strict filtering)
-    $deptStmt = $conn->prepare("
-        SELECT department_id 
-        FROM user_departments 
-        WHERE user_id = ? AND is_primary = 1
-    ");
-    $deptStmt->bind_param("i", $userId);
-    $deptStmt->execute();
-    $deptRes = $deptStmt->get_result();
+$userId = (int)$userId;
+$userRole = strtolower(trim($userRole));
 
-    $supervisorDept = $deptRes->fetch_assoc()['department_id'] ?? null;
-    $deptStmt->close();
+if (in_array($userRole, ['admin', 'executive', 'hr','manager-supervisor'], true)) {
 
-    if (!$supervisorDept) {
-        // No department = see nothing
-        $where .= " AND 1 = 0 ";
-    } else {
-        // Supervisor only sees:
-        // 1) Employees under his primary department
-        // 2) Requests where he is the recipient
-        $where .= " AND (
-            ud.department_id = ?
-            OR ot.recipient_id = ?
-        )";
+    // ADMIN / HR / EXECUTIVE
+    // Can see all OT requests, including their own.
 
-        $params[] = $supervisorDept;
-        $params[] = $userId;
-        $types .= "ii";
-    }
-}
-// NON-SUPERVISOR EMPLOYEE
-else if (!in_array($userRole, ['admin', 'executive', 'hr'])) {
-    // Regular employees only see their own requests
+} elseif ($userRole === 'user') {
+
+    // REGULAR USER
+    // Can only see their own OT requests.
+
     $where .= " AND ot.user_id = ? ";
+
     $params[] = $userId;
     $types .= "i";
-}
+} elseif ($userRole === 'supervisor') {
 
-// ROLE-BASED VISIBILITY
-/*
-if (!in_array($userRole, ['admin', 'executive', 'hr', 'supervisor'])) {
-    $where .= " AND ot.user_id = ? ";
-    $params[] = $userId;
-    $types .= "i";
-}*/
+    // SUPERVISOR
+    // Can see:
+    // 1. Their own OT requests.
+    // 2. Requests from regular users in their departments.
+    // 3. Requests from regular users specifically assigned to them.
+    //
+    // Excludes requests belonging to admin, HR, executive,
+    // other supervisors, and manager-supervisors.
 
-
-
-// ================================
-// 🔹 SUPERVISOR DEPARTMENT VISIBILITY //TEST (working)
-// ================================
-/*
-if ($userRole === 'supervisor') {
-
-    // Load supervisor’s departments
     $deptStmt = $conn->prepare("
-        SELECT department_id 
-        FROM user_departments 
+        SELECT department_id
+        FROM user_departments
         WHERE user_id = ?
     ");
+
     $deptStmt->bind_param("i", $userId);
     $deptStmt->execute();
+
     $deptRes = $deptStmt->get_result();
 
     $supervisorDepts = [];
-    while ($r = $deptRes->fetch_assoc()) {
-        $supervisorDepts[] = (int) $r['department_id'];
+
+    while ($row = $deptRes->fetch_assoc()) {
+        $supervisorDepts[] = (int)$row['department_id'];
     }
+
     $deptStmt->close();
 
-    // If supervisor has no assigned departments → show nothing
-    if (count($supervisorDepts) === 0) {
-        $where .= " AND 1 = 0 "; // returns empty result
-    } else {
-        // Create placeholders for IN clause
-        $placeholders = implode(',', array_fill(0, count($supervisorDepts), '?'));
+    // Always allow the supervisor to see their own requests.
+    $visibilityConditions = [
+        "ot.user_id = ?"
+    ];
 
-        // Filter by supervisor’s departments
-        $where .= " AND ud.department_id IN ($placeholders) ";
+    $params[] = $userId;
+    $types .= "i";
 
-        foreach ($supervisorDepts as $d) {
-            $params[] = $d;
+    // Add department-based visibility if departments exist.
+    if (!empty($supervisorDepts)) {
+
+        $placeholders = implode(
+            ',',
+            array_fill(0, count($supervisorDepts), '?')
+        );
+
+        $visibilityConditions[] = "
+            (
+                LOWER(TRIM(u.role)) = 'user'
+                AND ud.department_id IN ($placeholders)
+            )
+        ";
+
+        foreach ($supervisorDepts as $departmentId) {
+            $params[] = $departmentId;
             $types .= "i";
         }
     }
-}*/
 
-// ================================
-// SUPERVISOR VISIBILITY RULE (under department and recipient)
-// ================================
-if ($userRole === 'supervisor') {
+    // Allow access to regular-user requests specifically
+    // assigned to this supervisor.
+    $visibilityConditions[] = "
+        (
+            ot.recipient_id = ?
+            AND LOWER(TRIM(u.role)) = 'user'
+        )
+    ";
 
-    // Get supervisor departments
-    $deptStmt = $conn->prepare("
-        SELECT department_id 
-        FROM user_departments 
-        WHERE user_id = ?
-    ");
-    $deptStmt->bind_param("i", $userId);
-    $deptStmt->execute();
-    $deptRes = $deptStmt->get_result();
+    $params[] = $userId;
+    $types .= "i";
 
-    $supervisorDepts = [];
-    while ($r = $deptRes->fetch_assoc()) {
-        $supervisorDepts[] = (int)$r['department_id'];
-    }
-    $deptStmt->close();
+    $where .= "
+        AND (
+            " . implode(" OR ", $visibilityConditions) . "
+        )
+    ";
+/*} elseif ($userRole === 'manager-supervisor') {
 
-    if (count($supervisorDepts) === 0) {
-        // If they have no department assignment → show nothing
-        $where .= " AND 1 = 0 ";
-    } else {
-        // Supervisor can only see:
-        // 1. Requests from employees in their departments
-        // 2. Requests where they are the recipient
-        $placeholders = implode(',', array_fill(0, count($supervisorDepts), '?'));
+    // MANAGER-SUPERVISOR
+    // Can see:
+    // 1. Their own OT requests.
+    // 2. Requests specifically assigned to them.
+    //
+    // Department membership alone does not grant visibility.
 
-        $where .= " AND (
-            ud.department_id IN ($placeholders)
+    $where .= "
+        AND (
+            ot.user_id = ?
             OR ot.recipient_id = ?
-        )";
+        )
+    ";
 
-        // Bind department list
-        foreach ($supervisorDepts as $d) {
-            $params[] = $d;
-            $types .= "i";
-        }
+    $params[] = $userId;
+    $params[] = $userId;
+    $types .= "ii";*/
+} else {
 
-        // Bind the supervisor as recipient
-        $params[] = $userId;
-        $types .= "i";
-    }
+    // Any other role: own requests only.
+
+    $where .= " AND ot.user_id = ? ";
+
+    $params[] = $userId;
+    $types .= "i";
 }
-
-
 
 // ================================
 // 🔹 COUNT QUERY
@@ -360,8 +345,8 @@ $countSql = "
     SELECT COUNT(DISTINCT ot.id) AS total
     FROM ot_requests ot
     JOIN users u ON ot.user_id = u.id
-    LEFT JOIN user_departments ud 
-       ON u.id = ud.user_id AND ud.is_primary = 1
+    LEFT JOIN user_departments ud
+    ON u.id = ud.user_id
     LEFT JOIN departments d ON ud.department_id = d.id
     LEFT JOIN users c ON ot.checked_by = c.id
     $where

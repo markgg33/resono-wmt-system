@@ -55,23 +55,46 @@ if ($departmentId !== "" && is_numeric($departmentId)) {
     $types .= "i";
 }
 
-// IMPORTANT: status check (adjust if your DB stores Approved/approved)
-$where[] = "LOWER(lr.status) = 'approved'";
+// Only display individually approved leave dates in the Scheduler.
+$where[] = "LOWER(TRIM(lrd.status)) = 'approved'";
 
-// Query per-day rows
+// Query per-day rows (WORKING VERSION)
+/*
 $sql = "
 SELECT
-  lr.user_id,
-  lrd.leave_date,
-  lr.leave_payment_status,
-  lrd.leave_type
+    lr.user_id,
+    lrd.leave_date,
+    lrd.leave_payment_status,
+    lrd.leave_type
 FROM leave_requests lr
 JOIN leave_request_dates lrd
-  ON lrd.leave_request_id = lr.id
+    ON lrd.leave_request_id = lr.id
 WHERE lrd.leave_date BETWEEN ? AND ?
-  AND " . implode(" AND ", $where) . "
-ORDER BY lr.user_id ASC, lrd.leave_date ASC
+  AND LOWER(TRIM(lrd.status)) = 'approved'
+";*/
+
+
+/* Query individually approved leave dates, including optional filters */
+
+$sql = "
+SELECT
+    lr.user_id,
+    lrd.leave_date,
+    lrd.leave_payment_status,
+    lrd.leave_type
+FROM leave_requests lr
+JOIN leave_request_dates lrd
+    ON lrd.leave_request_id = lr.id
+WHERE lrd.leave_date BETWEEN ? AND ?
+  AND LOWER(TRIM(lrd.status)) = 'approved'
+  AND LOWER(TRIM(lr.status)) <> 'cancelled'
 ";
+
+if (!empty($where)) {
+    $sql .= " AND " . implode(" AND ", $where);
+}
+
+
 
 $stmt = $conn->prepare($sql);
 if (!$stmt) {
@@ -88,28 +111,19 @@ $leaveMap = []; // "userId|YYYY-MM-DD" => code
 while ($r = $res->fetch_assoc()) {
     $uid = (int)$r['user_id'];
     $date = $r['leave_date'];
-    $pay = strtolower(trim($r['leave_payment_status'] ?? '')); // paid/unpaid/...
+
+    $pay = strtolower(trim($r['leave_payment_status'] ?? ''));
     $type = $r['leave_type'];
-
-    // Determine code
-    /*$code = "Leave";
-    if ($pay === "unpaid") {
-        $code = "Unpaid";
-    } else {
-        // paid or default
-        if ($type === "Sick Leave") $code = "Sick-PL";
-        else $code = "Leave";
-    }*/
-
     $typeLower = strtolower(trim($type));
 
     if ($typeLower === "toil") {
-        $code = "TOIL"; // 👈 THIS IS THE FIX
+        $code = "TOIL";
     } elseif ($pay === "unpaid") {
         $code = "Unpaid";
     } elseif ($typeLower === "sick leave") {
         $code = "Sick-PL";
     } else {
+        // Includes Paid and Half-day Paid | Half-day Unpaid.
         $code = "Leave";
     }
 
@@ -117,7 +131,12 @@ while ($r = $res->fetch_assoc()) {
 
     // If somehow multiple entries exist, keep strongest:
     // Sick-PL > Leave > Unpaid (you can adjust)
-    $priority = ["Unpaid" => 1, "Leave" => 2, "TOIL" => 3, "Sick-PL" => 3];
+    $priority = [
+        "Unpaid" => 1,
+        "Leave"  => 2,
+        "TOIL"   => 3,
+        "Sick-PL" => 4
+    ];
     if (!isset($leaveMap[$key]) || $priority[$code] > $priority[$leaveMap[$key]]) {
         $leaveMap[$key] = $code;
     }
